@@ -489,3 +489,29 @@ O hook foi removido, kernel e ISO reconstruídos, árvore limpa.
    `pcb->kernel_rsp` e o frame opacos ao código comum e exigir uma única
    função de atualização, com log. Hoje há escrita direta em vários
    pontos, e foi isso que permitiu o valor `0x216` aparecer.
+
+## 19. Execução do roteiro em ordem (2027-02-27)
+
+Roteiro executado na ordem combinada, parando apenas ao final:
+
+1. **GDB externo interativo** — instalado `gdb`, hook `hlt` no clone,
+   watchpoint em `0x01F79FD8`, sessão PTY mantida. O `continue` não
+   entregou o evento e o stub parou de responder ao `interrupt`.
+   Sem RIP capturado.
+2. **Trapframe por PCB (xv6)** — `trapframe[20]` no PCB, snapshot em
+   `schedule()` e restauração dos 5 qwords no `context_switch`.
+   Regressão: `#PF` em `0x28`, `RIP=0x4014FA0B`. Revertido.
+3. **Eliminação do thread** — `CLONE_SETTLS` (0x00080000) com retorno
+   `-1`: **`PF=0`, `clone=0`**, Xorg abre `/tmp/.X11-unix`. Mas o Xorg
+   estagna esperando o thread e não chega ao `ready`. Com PID falso
+   (`next_pid++`) o resultado é o mesmo: `PF=0`, mas sem progresso.
+   Revertido.
+4. **Restauração do `kernel_rsp` no início de `schedule()`** — tirar o
+   `if (g_resumed_pcb)` de dentro do bloco `g_in_syscall` não mudou o
+   `#PF` em `0x216`. Revertido.
+
+Conclusão: o thread criado por `CLONE_SETTLS` é necessário para o
+`#PF`, mas desabilitá-lo não é solução — o Xorg depende dele. Nenhuma
+das quatro etapas entregou um boot com Xorg `ready` e FVWM/Xterm.
+O `#PF` em `0x216` segue aberto; kernel e ISO reconstruídos com o código
+limpo (exceto o patch `libinput`→`mouse` no Xorg, já versionado).
