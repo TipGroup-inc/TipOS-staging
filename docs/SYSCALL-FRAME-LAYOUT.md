@@ -221,3 +221,35 @@ kernel e ISO reconstruídos e a árvore deixada limpa. O próximo passo
 necessário é um `watchpoint` de hardware (DR0/DR3) sobre o endereço do
 qword `pcb_table[3].kernel_rsp + 15*8` para identificar a instrução exata
 que troca `0x40261F90` por `0x216`.
+
+## 11. Tentativa de unificar a ordem dos 15 push do IRQ0 (2027-02-26)
+
+Aplicada a correção cirúrgica proposta: o caminho `.from_user` do IRQ0 em
+`idt.asm` passou a empilhar os 15 registradores na mesma ordem da
+`syscall_entry.asm` e do `context_switch` (`r15, r14, ... , rax`), e o
+caminho de saída sem troca passou a desempilhar na ordem inversa
+correspondente.
+
+Resultado (boot de 60 s):
+
+```
+PF=3  EXC=0
+PF@0x00000050 FS=0x004339F8 CS=0x001B err=0x05 RIP=0x004265D3
+[execve] ok = 0
+```
+
+O dash (PID 1) passou a faultar em `0x50` logo após o primeiro
+`sched_yield`, antes mesmo de iniciar o Xorg. Como isso é uma regressão
+clara em relação ao estado anterior, a alteração foi revertida. Com o
+código original, o boot volta a:
+
+```
+PF=3  exec=1
+PF@0x00000216 ... RIP=0x00000216
+```
+
+Portanto a ordem diferente dos push do IRQ0 é real (confirmada pela
+comparação literal com os pop do `context_switch`), mas mudá-la sozinha
+não é suficiente — há outra dependência da ordem antiga em algum outro
+caminho (provavelmente o `isr_common`/`idt_handler`, que usa outro layout
+de `struct registers`). Requer diagnose adicional antes de nova tentativa.
