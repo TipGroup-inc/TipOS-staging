@@ -156,3 +156,20 @@ o `RCX` escrevido em `frame[15]`.
 Estado: sem janela confirmada; `PF=0` foi obtido apenas numa variante em que
 a restauração do `kernel_rsp` era feita antes do `ret`, mas ela trocava o
 `#PF` por `#UD` em `0xEF` e por isso foi descartada.
+
+## 9. Instrumentação da entrada de syscall do PID 3 (2027-02-26)
+
+Adicionei, em `syscall_linux.zig`, um despejo condicional no início do
+`syscall_handler_zig` para `process_current_pid() == 3`, imprimindo
+`regs[15]` (RIP do frame), `regs[17]` (RFLAGS) e `regs[18]` (RSP).
+
+Resultado: **nenhuma linha `[s3]` apareceu** em 45 s de boot, embora o
+`#PF` em `0x216` continue ocorrendo. Portanto o PID 3 ainda não entrou no
+dispatcher de syscalls quando o frame é corrompido. A escrita de `0x216`
+em `frame[15]` acontece fora do handler de syscall — provavelmente no
+caminho de `schedule`/`context_switch` ou na própria inicialização do
+frame do thread, não na entrada de syscall.
+
+Isso descarta a hipótese de que `RCX` da entrada de syscall esteja
+gravando `0x216`. A instrumentação foi removida; kernel e ISO foram
+reconstruídos.
