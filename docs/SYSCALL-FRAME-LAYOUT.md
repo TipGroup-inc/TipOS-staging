@@ -124,3 +124,35 @@ timeout 60 qemu-system-x86_64 -boot order=d -cdrom TipOS.iso -m 512M \
   -serial file:build/x11-frame.log -display none || true
 tr '\r' '\n' < build/x11-frame.log | grep -a 'PF@'
 ```
+
+## 8. Tentativa xv6/Linux: separar contexto C do trapframe (2027-02-26)
+
+Aplicação do modelo descrito para o `context_switch_kern`:
+
+- o trapframe continua fixo em `rsp0 - (15+5)*8 = rsp0 - 160`;
+- `context_switch_kern` continua voltando com `ret` normal para o fluxo C;
+- quando o processo acorda, `switch.asm` grava o PCB acordado em
+  `g_resumed_pcb` e, de volta em C (`schedule()`), `kernel_rsp` é reapontado
+  para o trapframe fixo. Fazer isso **antes** do `ret` quebrou o retorno
+  (`#UD` em `RIP=0xEF`), então a restauração tem de ser depois do retorno C.
+
+Resultado medido:
+
+```
+PF=3  EXC=0
+PF@0x00000216 ... RIP=0x00000216 RCX=0x70200198
+[open] /tmp/.X11-unix
+```
+
+O `#PF` em `0x216` **persiste**. O modelo está aplicado corretamente (o
+retorno C não é mais confundido com o trapframe), mas havia uma segunda
+origem para o valor `0x216`: o frame do thread criado por `clone` (PID 3)
+chega ao primeiro switch com `RIP=0x40261F90` e, no segundo, com
+`RIP=0x00000216` — o RFLAGS antigo migra para o slot de RIP. Essa escrita
+ainda não foi atribuída a um trecho de código específico; a próxima
+investigação deve instrumentar a entrada de syscall do PID 3 para capturar
+o `RCX` escrevido em `frame[15]`.
+
+Estado: sem janela confirmada; `PF=0` foi obtido apenas numa variante em que
+a restauração do `kernel_rsp` era feita antes do `ret`, mas ela trocava o
+`#PF` por `#UD` em `0xEF` e por isso foi descartada.

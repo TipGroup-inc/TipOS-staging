@@ -71,6 +71,7 @@ FPU_STATE equ 0x1E0     ; pcb->fpu_state (fxsave, 512 bytes, 16-byte aligned)
 IN_KERN  equ 0x1C8      ; ~~ pcb->in_kern: bloqueio dentro de syscall~~
 
 global context_switch_kern
+extern g_resumed_pcb
 context_switch_kern:
     ; ♥ context_switch_kern(cur=rdi, next=rsi) ~ troca DENTRO de syscall~
     ; Chamado do C (schedule) quando o processo ATUAL bloqueou no meio
@@ -153,6 +154,8 @@ context_switch_kern:
 
 .do_resume_kern:
 .restore_in_kern:
+    ; quem esta acordando (para o C reapontar kernel_rsp ao trapframe)
+    mov [g_resumed_pcb], rsi
     mov dx, 0x3F8
     mov al, '<'
     out dx, al

@@ -25,6 +25,7 @@
 extern void fds_cleanup(void);
 
 pcb_t pcb_table[MAX_PROC];
+pcb_t *g_resumed_pcb;
 int current_pid = 0;
 static int pcb_count = 0;
 uint32_t dbg_setup_count = 0;
@@ -435,6 +436,16 @@ void schedule(void) {
             serial_puthex((uint32_t)nf[14]);
             serial_puts("\r\n");
             context_switch_kern(&pcb_table[prev], &pcb_table[next_idx]);
+
+            /* Acordei do bloqueio: o asm voltou para o fluxo C usando
+             * kernel_rsp = pilha C. Reaponta para o trapframe fixo do
+             * proceso que acordou (o asm guardou o ponteiro em
+             * g_resumed_pcb). */
+            if (g_resumed_pcb) {
+                g_resumed_pcb->kernel_rsp =
+                    g_resumed_pcb->rsp0 - (15 + 5) * 8;
+                g_resumed_pcb = 0;
+            }
             return;
         }
     }
