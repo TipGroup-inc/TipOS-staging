@@ -46,6 +46,12 @@ static uint8_t frames[FRAME_COUNT];
  * O buddy nao pode colocar isso na free list: o list_add escreve
  * prev/next dentro do frame e corrompe entradas vivas (ex.: PDPT[1]). */
 static uint8_t frame_pt[FRAME_COUNT];
+/* Pool fisico separado do heap/buddy: 0x00800000..0x009FFFFF (2 MB),
+ * identidade mapeada pelo boot, fora da imagem do kernel (termina em ~0x3E0000).
+ * Nunca entra na free list, entao nenhum list_add escreve metadata nela. */
+#define PT_POOL_PHYS   0x00800000ULL
+#define PT_POOL_END    0x00A00000ULL
+static uint64_t pt_pool_next = PT_POOL_PHYS;
 static size_t addr_to_frame(uint64_t pa);
 
 
@@ -154,6 +160,14 @@ void pmm_reserve_pt(void *p) {
     frame_pt[idx] = 1;
     frames[idx] = FRAME_ALLOC;   /* order 0: nunca vira buddy */
     for (int i = 0; i < 512; i++) ((uint64_t *)(uintptr_t)pa)[i] = 0;
+}
+
+void *pmm_alloc_pt(void) {
+    if (pt_pool_next + 4096 > PT_POOL_END) return NULL;
+    void *p = (void *)(uintptr_t)pt_pool_next;
+    pt_pool_next += 4096;
+    for (int i = 0; i < 512; i++) ((uint64_t *)p)[i] = 0;
+    return p;
 }
 
 static void *buddy_alloc(int order, int user) {
@@ -516,11 +530,7 @@ void munmap_all_user(void) {
 }
 
 static void *page_alloc(void) { return pcpu_page_alloc(); }
-static void *page_alloc_pt(void) {
-    void *p = page_alloc();
-    if (p) pmm_reserve_pt(p);
-    return p;
-}
+static void *page_alloc_pt(void) { return pmm_alloc_pt(); }
 static void page_free(void *p) { pcpu_page_free(p); }
 
 /* ~~ Pegando o valor~ só confia que ta certo~ */
@@ -635,7 +645,7 @@ int split_2mb_pde(uint64_t pml4_pa, uint64_t vaddr) {
     if (!(pde & 0x80)) return 0;  // Already 4KB pages, nothing to do
 
     /* Allocate a 4KB page table */
-    uint64_t *pt = mmap_user(0, 4096, 3, 0);
+    uint64_t *pt = (uint64_t *)pmm_alloc_pt();
     if (!pt) return -1;
     pmm_reserve_pt(pt);
 
@@ -689,14 +699,14 @@ int map_user_4kb(uint64_t pml4_pa, uint64_t va) {
 
     uint64_t *pml4 = (uint64_t *)(uintptr_t)pml4_pa;
     if (!(pml4[pml4_idx] & 1)) {
-        uint64_t *pdpt = mmap_user(0, 4096, 3, 0);
+        uint64_t *pdpt = (uint64_t *)pmm_alloc_pt();
         if (!pdpt) return -1;
         for (int i = 0; i < 512; i++) pdpt[i] = 0;
         pml4[pml4_idx] = (uint64_t)(uintptr_t)pdpt | 0x07;
     }
     uint64_t *pdpt = (uint64_t *)(uintptr_t)(pml4[pml4_idx] & ~0xFFFULL);
     if (!(pdpt[pdpt_idx] & 1)) {
-        uint64_t *pd = mmap_user(0, 4096, 3, 0);
+        uint64_t *pd = (uint64_t *)pmm_alloc_pt();
         if (!pd) return -1;
         for (int i = 0; i < 512; i++) pd[i] = 0;
         pdpt[pdpt_idx] = (uint64_t)(uintptr_t)pd | 0x07;
@@ -704,7 +714,7 @@ int map_user_4kb(uint64_t pml4_pa, uint64_t va) {
     uint64_t *pd = (uint64_t *)(uintptr_t)(pdpt[pdpt_idx] & ~0xFFFULL);
     if (pd[pd_idx] & 0x80) return 0;            /* huge page já mapeada~ */
     if (!(pd[pd_idx] & 1)) {
-        uint64_t *pt = mmap_user(0, 4096, 3, 0);
+        uint64_t *pt = (uint64_t *)pmm_alloc_pt();
         if (!pt) return -1;
         for (int i = 0; i < 512; i++) pt[i] = 0;
         pd[pd_idx] = (uint64_t)(uintptr_t)pt | 0x07;
@@ -739,14 +749,14 @@ int pml4_map_phys(uint64_t pml4_pa, uint64_t virt_addr, uint64_t phys_addr,
         int pdpt_idx = (va >> 30) & 0x1FF;
         int pd_idx   = (va >> 21) & 0x1FF;
         if (!(pml4[pml4_idx] & 1)) {
-            uint64_t *pdpt = mmap_user(0, 4096, 3, 0);
+            uint64_t *pdpt = (uint64_t *)pmm_alloc_pt();
             if (!pdpt) return -1;
             for (int i = 0; i < 512; i++) pdpt[i] = 0;
             pml4[pml4_idx] = (uint64_t)(uintptr_t)pdpt | 0x07;
         }
         uint64_t *pdpt = (uint64_t *)(uintptr_t)(pml4[pml4_idx] & ~0xFFF);
         if (!(pdpt[pdpt_idx] & 1)) {
-            uint64_t *pd = mmap_user(0, 4096, 3, 0);
+            uint64_t *pd = (uint64_t *)pmm_alloc_pt();
             if (!pd) return -1;
             for (int i = 0; i < 512; i++) pd[i] = 0;
             pdpt[pdpt_idx] = (uint64_t)(uintptr_t)pd | 0x07;
@@ -769,7 +779,7 @@ static uint64_t user_va_next = USER_VA_BASE;
 /* ~ simples mas essencial, n mexe sem saber oq ta fazendo */
 static int ensure_pml4_entry(uint64_t *pml4, int idx) {
     if (pml4[idx] & 1) return 0;
-    uint64_t *page = mmap_user(0, 4096, 3, 0);
+    uint64_t *page = (uint64_t *)pmm_alloc_pt();
     if (!page) return -1;
     for (int i = 0; i < 512; i++) page[i] = 0;
     pml4[idx] = (uint64_t)(uintptr_t)page | 0x07;
@@ -786,20 +796,20 @@ static int map_one_page(uint64_t va, uint64_t pa, uint64_t cr3) {
     if (ensure_pml4_entry(pml4, pml4_idx) < 0) return -1;
     uint64_t *pdpt = (uint64_t *)(uintptr_t)(pml4[pml4_idx] & ~0xFFFULL);
     if (!(pdpt[pdpt_idx] & 1)) {
-        uint64_t *pd = mmap_user(0, 4096, 3, 0);
+        uint64_t *pd = (uint64_t *)pmm_alloc_pt();
         if (!pd) return -1;
         for (int i = 0; i < 512; i++) pd[i] = 0;
         pdpt[pdpt_idx] = (uint64_t)(uintptr_t)pd | 0x07;
     }
     uint64_t *pd = (uint64_t *)(uintptr_t)(pdpt[pdpt_idx] & ~0xFFFULL);
     if (!(pd[pd_idx] & 1)) {
-        uint64_t *pt = mmap_user(0, 4096, 3, 0);
+        uint64_t *pt = (uint64_t *)pmm_alloc_pt();
         if (!pt) return -1;
         for (int i = 0; i < 512; i++) pt[i] = 0;
         pd[pd_idx] = (uint64_t)(uintptr_t)pt | 0x07;
     } else if (pd[pd_idx] & 0x80) {
         uint64_t pde = pd[pd_idx];
-        uint64_t *pt = mmap_user(0, 4096, 3, 0);
+        uint64_t *pt = (uint64_t *)pmm_alloc_pt();
         if (!pt) return -1;
         uint64_t phys_base = pde & ~0x1FFFFFULL;
         uint64_t flags = pde & 0x1FF;

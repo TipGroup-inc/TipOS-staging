@@ -219,8 +219,9 @@ void idt_handler(uint64_t *regs) {
                 int di = (cr2 >> 21) & 0x1FF, ti = (cr2 >> 12) & 0x1FF;
                 void *mmap_user_k(int len);
                 extern void pmm_reserve_pt(void *p);
+                extern void *pmm_alloc_pt(void);
                 if (!(p4[pi] & 1)) {
-                    void *t = mmap_user_k(4096); if (!t) goto pf_dump;
+                    void *t = pmm_alloc_pt(); if (!t) goto pf_dump;
                     pmm_reserve_pt(t);
                     for (int i=0;i<512;i++) ((uint64_t*)t)[i]=0;
                     pmm_reserve_pt(t);
@@ -228,7 +229,7 @@ void idt_handler(uint64_t *regs) {
                 }
                 uint64_t *p3 = (uint64_t *)(uintptr_t)(p4[pi] & ~0xFFFULL);
                 if (!(p3[qi] & 1)) {
-                    void *t = mmap_user_k(4096); if (!t) goto pf_dump;
+                    void *t = pmm_alloc_pt(); if (!t) goto pf_dump;
                     pmm_reserve_pt(t);
                     for (int i=0;i<512;i++) ((uint64_t*)t)[i]=0;
                     pmm_reserve_pt(t);
@@ -236,7 +237,7 @@ void idt_handler(uint64_t *regs) {
                 }
                 uint64_t *p2 = (uint64_t *)(uintptr_t)(p3[qi] & ~0xFFFULL);
                 if (!(p2[di] & 1)) {
-                    void *t = mmap_user_k(4096); if (!t) goto pf_dump;
+                    void *t = pmm_alloc_pt(); if (!t) goto pf_dump;
                     pmm_reserve_pt(t);
                     for (int i=0;i<512;i++) ((uint64_t*)t)[i]=0;
                     pmm_reserve_pt(t);
@@ -249,7 +250,7 @@ void idt_handler(uint64_t *regs) {
                     uint64_t huge = p2[di];
                     uint64_t base = huge & ~0x1FFFFFULL;
                     uint64_t flags = huge & 0xFFFUL & ~0x80ULL;
-                    void *t = mmap_user_k(4096); if (!t) goto pf_dump;
+                    void *t = pmm_alloc_pt(); if (!t) goto pf_dump;
                     pmm_reserve_pt(t);
                     for (int i=0;i<512;i++)
                         ((uint64_t*)t)[i] = base + (uint64_t)i * 4096 + flags;

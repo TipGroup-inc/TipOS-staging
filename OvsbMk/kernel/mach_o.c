@@ -111,15 +111,15 @@ uint64_t clone_identity_tables(void) {
     uint64_t *old_pml4 = (uint64_t *)(uintptr_t)pml4_get_current();
 
     /* Allocate new PD table */
-    uint64_t *new_pd = mmap_user(0, 4096, 3, 0);
+    uint64_t *new_pd = (uint64_t *)pmm_alloc_pt();
     if (!new_pd) return 0;
 
     /* Allocate new PDP table */
-    uint64_t *new_pdp = mmap_user(0, 4096, 3, 0);
+    uint64_t *new_pdp = (uint64_t *)pmm_alloc_pt();
     if (!new_pdp) return 0;
 
     /* Allocate new PML4 */
-    uint64_t *new_pml4 = mmap_user(0, 4096, 3, 0);
+    uint64_t *new_pml4 = (uint64_t *)pmm_alloc_pt();
     if (!new_pml4) return 0;
 
     /* Copy identity PD entries from old PD table (PDP[0] → PD).

@@ -2132,14 +2132,12 @@ void syscall_handler(uint64_t *regs) {
         /* 5. stack novo mapeado U/S no pml4 NOVO~ */
         void *ustack = kmalloc(EXECVE_STACK_SIZE);
         if (!ustack) { pml4_destroy(child_pml4); ret = -1; break; }
-        /* ~~ Cada pagina da pilha precisa U/S no PTE: a identidade do
-         * kernel em memoria baixa e supervisor (PD=0xE3), e um unico
-         * pml4_add_user() em 2MB nao cobre a pagina exata onde o musl
-         * le o auxv (CR2=0x283A0, err=0x05 = acesso usuario em pagina
-         * de supervisor). */
-        for (uint64_t va = ((uint64_t)ustack) & ~0x1FFFFFULL;
-             va < ((uint64_t)ustack) + EXECVE_STACK_SIZE; va += 0x200000)
-            pml4_add_user(child_pml4, va);
+        /* ~~ U/S precisa chegar ao PTE de 4 KB: a identidade do kernel
+         * em memoria baixa e supervisor. O pool exclusivo de tabelas
+         * garante que o split nao falhe por falta de frame. */
+        for (uint64_t va = ((uint64_t)ustack) & ~0xFFFULL;
+             va < ((uint64_t)ustack) + EXECVE_STACK_SIZE + 0x1000; va += 0x1000)
+            pml4_add_user_4kb(child_pml4, va);
 
         /* 6. PCB: pml4/break novos, fds >= 3 fecham (POSIX execve)~ */
         if (me) {

@@ -97,6 +97,7 @@ export fn elf64_pie_base() u64 {
 extern fn mmap_user(addr: ?*anyopaque, length: usize, prot: i32, flags: i32) ?*anyopaque;
 extern fn map_2mb_in_pml4(pml4_pa: u64, virt: u64, phys: u64) i32;
 extern fn pmm_reserve_pt(p: ?*anyopaque) void;
+extern fn pmm_alloc_pt() ?*anyopaque;
 extern fn serial_puts(str: [*:0]const u8) void;
 extern fn serial_puthex(val: u32) void;
 
@@ -115,7 +116,7 @@ fn map_2mb_ensure(pml4_pa: u64, virt: u64, phys: u64) i32 {
 
     const pdpt = @as([*]u64, @ptrFromInt(@as(usize, @intCast(pml4[pml4_idx] & ~@as(u64, 0xFFF)))));
     if ((pdpt[pdpt_idx] & 1) == 0) {
-        const raw_pd = mmap_user(null, 4096, 3, 0) orelse return -1;
+        const raw_pd = pmm_alloc_pt() orelse return -1;
         const pd = @as([*]u64, @ptrCast(@alignCast(raw_pd)));
         var z: usize = 0;
         while (z < 512) : (z += 1) pd[z] = 0;

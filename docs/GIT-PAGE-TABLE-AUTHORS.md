@@ -46,6 +46,11 @@ abaixo. Isto é proveniência de código, não atribuição de culpa.
   mesmo pool que escreve metadados de free list; as camadas seguintes trataram
   sintomas e não eliminaram essa origem.
 
-Estado: a tentativa de pool exclusivo de 2 MB (`pmm_alloc_pt`) produziu um
-novo `#PF` de escrita no framebuffer (`0xFD028000`, `err=0x02`), então foi
-revertida. O `#PF` original no entry do Xorg permanece sem correção.
+Estado: a primeira tentativa de pool (2 MB cortados do início do buddy) era
+desalinhada para `MAX_ORDER=14` e produziu `#PF` no framebuffer. A correção foi
+um pool físico separado em `0x00800000..0x009FFFFF`, fora do heap e da imagem
+do kernel, nunca tocado pelo buddy. Isso eliminou o `#PF` do framebuffer e
+restaurou o fault original no entry do Xorg. O diagnóstico atual mostra que o
+PTE da pilha do `execve` está correto (`0x01A20067`: P|RW|US), mas o musl
+`_start_c` ainda lê `0x283A0` — um endereço baixo que não pertence a essa
+pilha, compatível com um ponteiro de dados ainda não relocado do PIE.
