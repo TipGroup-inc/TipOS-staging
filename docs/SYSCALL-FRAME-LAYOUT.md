@@ -328,3 +328,42 @@ No log headless, o Xorg falha em carregar o driver `kbd`, cai no fallback
 `clone`. Esse é o thread cujo frame de retorno é corrompido em `0x216`.
 Tentativa de desativar a auto-detecção via `xorg.conf` não surtiu efeito;
 detalhes em `docs/X11-BOOT-DEBUG.md`, seção 10.
+
+## 14. Watchpoint de hardware no `sp[15]` do PID 3 (2027-02-26)
+
+Instrumentação final: `dbg_watch_install()` em `idt.c` escreveu
+
+```
+DR0 = &pcb_table[3].kernel_rsp[15]   -> 0x01F75FD8
+DR7 = L0=1, RW0=01 (escrita), LEN0=11 (8 bytes)
+```
+
+e o vetor 1 (`#DB`) foi interceptado em `idt_handler` para imprimir
+RIP/CS/valor/dr6. O watchpoint foi armado dentro de `sys_clone`, imediatamente
+após `p->kernel_rsp = sp`.
+
+Resultado:
+
+```
+[watch] armado em 0x01F75FD8
+[clone] tid=0x00000003
+[SYS 0x00000119 RIP=0x40260A38]
+[sch] nxt=0x00000003 cur=0x00000002
+<U>                         <-- QEMU aborta aqui
+PF=0, WATCH=0
+```
+
+O `#PF` desapareceu porque a máquina nem chega a executar a instrução
+seguinte: o QEMU aborta no primeiro escalonamento do PID 3, exatamente
+quando o watchpoint está armado. Isso confirma que **há uma escrita no
+qword `sp[15]` naquele instante**, mas o handler de `#DB` não conseguiu
+imprimir a origem — ele próprio não sobrevive ao trap (provavelmente
+recursão/triple fault no caminho de debug).
+
+A instrumentação foi removida; kernel e ISO reconstruídos; com o código
+original o boot volta a `PF=3` e `PF@0x00000216`.
+
+Estado final: a escrita está localizada no tempo e no endereço, mas a
+instrução escritora ainda não foi identificada. Corrigir o caminho de
+`#DB` para torná-lo reentrante é pré-requisito para usar essa técnica e
+capturar o RIP exato.
