@@ -2574,9 +2574,16 @@ void syscall_handler(uint64_t *regs) {
         ret = process_current_pid();
         break;
 
-    case SYS_set_tid_address:
+    case SYS_set_tid_address: {
+        /* set_tid_address(2): registra onde o kernel deve zerar o tid
+         * quando a thread sair (clear_child_tid). A musl usa isso no
+         * caminho de pthread_create. */
+        pcb_t *cur_tid = process_current();
+        if (cur_tid && a1)
+            cur_tid->clear_tid = (volatile long *)(uintptr_t)a1;
         ret = process_current_pid();
         break;
+    }
 
     /* ~~ threads e sinais (issue #50) ~~
      * weston/Xorg usam pthread (libwayland) e sinais pra encerrar.
