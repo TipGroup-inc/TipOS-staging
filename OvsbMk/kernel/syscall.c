@@ -2081,7 +2081,13 @@ void syscall_handler(uint64_t *regs) {
         }
 
         /* 4. PML4 novo + U/S nos segmentos (receita do cmd_exec)~ */
-        uint64_t child_pml4 = clone_identity_tables();
+        /* ~~ Usa a PML4 ATUAL: clone_identity_tables() aloca as proprias
+         * tabelas em VA alto que o novo CR3 nao enxerga (so copia PDEs
+         * huge de memoria baixa) — trocar CR3 aqui dava triple fault
+         * antes de qualquer syscall do novo binario. O kernel ja esta
+         * mapeado na PML4 atual; carregar o ELF nela e deixar o CR3
+         * quieto e caminho que funciona. */
+        uint64_t child_pml4 = pml4_get_current();
         if (!child_pml4) { kfree(buf); ret = -1; break; }
         Elf64_Ehdr *ehdr = (Elf64_Ehdr *)buf;
         uint64_t elf_base = (ehdr->e_type == 3) ? elf64_pie_base() : 0;
@@ -2127,15 +2133,12 @@ void syscall_handler(uint64_t *regs) {
          * pml4_add_user() em 2MB nao cobre a pagina exata onde o musl
          * le o auxv (CR2=0x283A0, err=0x05 = acesso usuario em pagina
          * de supervisor). */
-        for (uint64_t va = ((uint64_t)ustack) & ~0xFFFULL;
-             va < ((uint64_t)ustack) + EXECVE_STACK_SIZE + 0x1000; va += 0x1000)
-            pml4_add_user_4kb(child_pml4, va);
+        for (uint64_t va = ((uint64_t)ustack) & ~0x1FFFFFULL;
+             va < ((uint64_t)ustack) + EXECVE_STACK_SIZE; va += 0x200000)
+            pml4_add_user(child_pml4, va);
 
         /* 6. PCB: pml4/break novos, fds >= 3 fecham (POSIX execve)~ */
-        uint64_t old_pml4 = 0;
         if (me) {
-            old_pml4 = me->pml4;
-            me->pml4 = child_pml4;
             if (elf_bss_end) me->program_break = elf_bss_end;
             me->fs_base = 0;
             /* ~~ novo _start da musl chama ARCH_SET_FS do zero: nao
@@ -2144,8 +2147,7 @@ void syscall_handler(uint64_t *regs) {
         }
         for (int fd = 3; fd < MAX_FDS; fd++) fds[fd].used = 0;
 
-        /* 7. CR3 JÁ — kernel stack é identity em todo PML4~ */
-        __asm__ volatile("mov %0, %%cr3" :: "r"(child_pml4) : "memory");
+        /* 7. Sem troca de CR3: a PML4 ja e a do processo. */
 
         /* 8. pilha Linux nova (via CR3 novo!)~ */
         uint64_t newtop = (uint64_t)ustack + EXECVE_STACK_SIZE;
@@ -2153,8 +2155,6 @@ void syscall_handler(uint64_t *regs) {
                                                   elf_phdr, ehdr->e_phentsize,
                                                   ehdr->e_phnum, elf_base,
                                                   kargv, kargc, kenvp, kenvc);
-        if (old_pml4) pml4_destroy(old_pml4);
-
         /* 9. reescreve o kframe: iretq pula pro ELF novo!~ */
         for (int i = 1; i < 15; i++) regs[i] = 0;
         regs[14] = 0;
@@ -2201,7 +2201,13 @@ void syscall_handler(uint64_t *regs) {
         uint8_t *buf = kmalloc(fsize + 1);
         if (!buf) { ret = -1; break; }
         if (fat32_read_file(fname, buf, fsize) < 0) { kfree(buf); ret = -1; break; }
-        uint64_t child_pml4 = clone_identity_tables();
+        /* ~~ Usa a PML4 ATUAL: clone_identity_tables() aloca as proprias
+         * tabelas em VA alto que o novo CR3 nao enxerga (so copia PDEs
+         * huge de memoria baixa) — trocar CR3 aqui dava triple fault
+         * antes de qualquer syscall do novo binario. O kernel ja esta
+         * mapeado na PML4 atual; carregar o ELF nela e deixar o CR3
+         * quieto e caminho que funciona. */
+        uint64_t child_pml4 = pml4_get_current();
         if (!child_pml4) { kfree(buf); ret = -1; break; }
 
         /* ~~ ELF vs Mach-O: dois jeitos de ser um binary ~~
