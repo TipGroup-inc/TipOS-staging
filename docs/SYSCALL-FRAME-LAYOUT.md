@@ -515,3 +515,15 @@ Conclusão: o thread criado por `CLONE_SETTLS` é necessário para o
 das quatro etapas entregou um boot com Xorg `ready` e FVWM/Xterm.
 O `#PF` em `0x216` segue aberto; kernel e ISO reconstruídos com o código
 limpo (exceto o patch `libinput`→`mouse` no Xorg, já versionado).
+
+## 20. Tentativa: reservar frames de kmalloc no PMM (2027-02-27)
+
+Hipótese: `kmalloc()` aloca kernel stacks via `buddy_alloc()` sem marcar
+`frame_pt`, então o PMM poderia entregar a mesma página física ao `mmap`
+do Xorg e sobrescrever o frame do thread. Marquei com `pmm_reserve_pt()`
+todas as páginas devolvidas por `pcpu_page_alloc()` e por `kmalloc()`
+de bloco grande.
+
+Resultado: **sem mudança**. `PF=3`, `clone=1`, `PF@0x00000216` idêntico.
+Portanto a sobreposição physica kmalloc/PMM não é a origem da escrita em
+`sp[15]`. Revertido; kernel e ISO reconstruídos.
