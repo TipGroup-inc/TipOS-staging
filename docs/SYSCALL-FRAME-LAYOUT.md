@@ -173,3 +173,51 @@ frame do thread, não na entrada de syscall.
 Isso descarta a hipótese de que `RCX` da entrada de syscall esteja
 gravando `0x216`. A instrumentação foi removida; kernel e ISO foram
 reconstruídos.
+
+## 10. Diagnóstico completo da corrupção do frame do PID 3 (2027-02-26)
+
+Instrumentação combinada:
+
+1. `syscall_linux.zig`: log `[badsys]` para **qualquer** PID cujo `regs[15]`
+   (RIP do frame na entrada da syscall) seja menor que `0x400000`.
+2. `process.c` no `schedule()`: log `[badsw]` quando `kernel_rsp[15]` do
+   processo que está saindo é menor que `0x400000` e `in_kern == 0`.
+3. Logs já existentes `[mkc]` (frame criado no `clone`) e `[dbg3]` (frame
+   no switch do PID 3).
+
+Resultados num boot de 45 s:
+
+```
+clone:  [mkc] pid=3 ... filho[15]=0x40261F90 [17]=0x216   (correto)
+1o switch: [dbg3] [15]=0x40261F90 [17]=0x0216            (correto)
+2o switch: [dbg3] [15]=0x00000216 [17]=0x10246          (corrompido)
+[badsys] = 0        (nenhuma entrada de syscall escreveu RIP baixo)
+[s3]     = 0        (PID 3 nunca chegou ao dispatcher)
+[badsw] pid=3 rip=0x216 fl=0x10246  -> 1327 ocorrências
+PF@0x00000216 ... RIP=0x00000216
+```
+
+Cadeia de eliminação:
+
+- a entrada de syscall não é a autora (`badsys=0`);
+- o handler de syscall não é o autor (`s3=0`);
+- o `clone` cria o frame correto (`[mkc]`);
+- o primeiro escalonamento usa o frame correto (`[dbg3]` 1a vez);
+- a corrupção aparece **depois** que o PID 3 roda em ring 3 e sofre a
+  primeira preempção por IRQ, e se repete em todos os switches seguintes.
+
+Portanto o valor `0x216` (antigo RFLAGS) e `0x10246` (novo RFLAGS) não vêm
+de uma atribuição explícita a `frame[15]` — os únicos sites de escrita em C são
+`fork`/`clone`/`execve`, todos instrumentados e corretos. A suspeita
+remanescente é o **caminho de salvamento do frame no IRQ**: o handler de
+IRQ0 em `idt.asm` empilha os 15 registradores em ordem diferente da
+`syscall_entry.asm` (`rax,rcx,rdx,...` em vez de `r15,r14,...`), e o
+`context_switch` desempilha na ordem da syscall. Isso permuta os
+registradores salvos; combinado com a reapontação de `kernel_rsp`, o
+frame de retorno do PID 3 passa a ser lido a partir do slot errado.
+
+Não houve correção aplicada nesta rodada: a instrumentação foi removida,
+kernel e ISO reconstruídos e a árvore deixada limpa. O próximo passo
+necessário é um `watchpoint` de hardware (DR0/DR3) sobre o endereço do
+qword `pcb_table[3].kernel_rsp + 15*8` para identificar a instrução exata
+que troca `0x40261F90` por `0x216`.
