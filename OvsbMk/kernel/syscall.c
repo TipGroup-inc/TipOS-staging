@@ -642,6 +642,8 @@ static int fd_readable(int fd) {
 static uint8_t trace_seen[TRACE_BITS / 8];
 static int q0_len(const char *t) { int n=0; while (t[n]) n++; return n; }
 int g_trace_window = 0;
+volatile int g_exec_return;
+uint64_t g_exec_rip, g_exec_rsp;
 void syscall_trace(uint64_t num, uint64_t rip) {
     if (g_trace_window > 0) {
         g_trace_window--;
@@ -2165,6 +2167,9 @@ void syscall_handler(uint64_t *regs) {
         regs[17] = 0x202;
         regs[18] = newrsp;
         regs[19] = 0x23;
+        g_exec_rip = (uint64_t)entry;
+        g_exec_rsp = newrsp;
+        g_exec_return = 1;
         serial_puts("[execve] ok: "); serial_puts(kpath); serial_puts("\r\n");
         ret = 0;
         break;

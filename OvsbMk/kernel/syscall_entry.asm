@@ -19,10 +19,14 @@ section .data
 global current_rsp0
 current_rsp0: dq 0          ; kernel stack top do processo atual
                              ; setado pelo context_switch
+saved_kernel_rsp0: dq 0     ; topo do kernel stack salvo no retorno do execve
 
 section .text
 global syscall_entry
 extern syscall_handler_zig
+extern g_exec_return
+extern g_exec_rip
+extern g_exec_rsp
 
 syscall_entry:
     ; rcx = return RIP do userspace (syscall clobbered)
@@ -96,6 +100,7 @@ syscall_entry:
     mov r11, [rsp + 8]          ; return RFLAGS original
     mov rcx, [rsp]              ; return RIP original
     add rsp, 16                 ; rsp volta pro topo do kernel stack
+    mov [saved_kernel_rsp0], rsp  ; guarda o topo para restaurar depois do xchg
 
     ; Restaura current_rsp0 pro kernel stack (pra próxima syscall)
     ; E restaura o user RSP que o xchg salvou na variável~
@@ -103,6 +108,18 @@ syscall_entry:
     ; numa instrução só, SEM clobberar RAX (return value do syscall)!
     ; (o return do mmap virou o RSP uma vez e o musl surtou~ rssrsrs)
     xchg rsp, [current_rsp0]    ; rsp = user RSP; current_rsp0 = kernel top ✓
+
+    ; execve substituiu a imagem: retorna no entry/pilha NOVOS, nao
+    ; no RIP/RSP antigos guardados no stash. Sem isso o dash volta a
+    ; rodar na propria pilha e o _start_c le um auxv errado.
+    cmp dword [g_exec_return], 0
+    je .no_exec_swap
+    mov rsp, [g_exec_rsp]
+    mov rcx, [g_exec_rip]
+    mov r10, [saved_kernel_rsp0]
+    mov [current_rsp0], r10
+    mov dword [g_exec_return], 0
+.no_exec_swap:
 
     ; ~~ Retorno pro userspace: IRETQ (sysretq é furada com essa GDT!) ~~
     ; O HARDWARE (Intel SDM, SYSRET; AMD APM Vol.2 5.9.3) faz no retorno

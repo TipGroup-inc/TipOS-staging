@@ -75,25 +75,43 @@ Sources:
 [6] https://git.musl-libc.org/cgit/musl/tree/src/env/__libc_start_main.c — musl __libc_start_main
 [7] https://github.com/mikecubed/m3OS/blob/main/docs/12-posix-compatibility-layer.md — auxv tags needed by musl
 
-## 6. AT_BASE escrito pelo kernel vs. lido pelo musl
+## 6. Diagnóstico final: RSP antigo no retorno do `execve`
 
-Desmontagem do `_start_c` do Xorg (offset `0x5E903`): o registrador `RDI`
-usado como base de relocação vem de `aux[7]` (`AT_BASE`); se for zero, o
-código calcula a base por `AT_PHDR`/`_DYNAMIC` e passa a ler endereços de
-link-time baixos — que é onde ocorre o `#PF` (`CR2=0x283A0`).
+Desmontagem do `_start_c` do Xorg (offset `0x5E903`): a base de relocação
+vem de `aux[7]` (`AT_BASE`) via `mov -0x40(%rsp),%rdi`. Com `AT_BASE=0`, o
+código calcula a base por `AT_PHDR`/`_DYNAMIC` e lê endereços de link-time
+baixos — o `#PF` em `CR2=0x283A0`.
 
-Instrumentação do `execve` confirmou que o kernel grava a pilha corretamente:
+O auxv escrito pelo kernel estava **correto** e permaneceu intacto:
 
 ```
 [auxdump] base=0x40000000 phdr=0x40000040 argc=0x00000006 envc=0x00000006
-+0x78=0x00000019 (AT_RANDOM)  +0x88=0x00000007  +0x90=0x40000000 (AT_BASE)
++0x78=0x19 (AT_RANDOM)  +0x88=0x07  +0x90=0x40000000 (AT_BASE)
 [execve] ok: /bin/XORG newrsp=0x01A2FE68 frame18=0x01A2FE68
+[stkcmp] base=0x01A2FE68 ursp=0x00A1FA08
+  +0x00=0x00000006  +0x08=0x01A2FFBE  ...  (conteúdo preservado)
 ```
 
-No `#PF` (PID 2, `RIP=0x4005EA29`) o `RDI` é zero e o valor lido da pilha
-não bate com o que o kernel escreveu. Portanto a suspeita remanescente não é
-o conteúdo do auxv nem a ausência do tipo 25: é a **coerência entre o
-endereço virtual usado pelo usuário e o frame físico escrito pelo kernel**
-no mapeamento da pilha do `execve`. A correção de `AT_RANDOM=25` e a
-marcação U/S por PTE de 4 KB estão mantidas; esta última inconsistência
-continua aberta.
+O dado decisivo é `ursp=0x00A1FA08`: no momento do fault o usuário está
+com a **pilha antiga do dash**, não com a nova pilha do Xorg em
+`0x01A2FE68`. O `_start_c` varre argc/argv/envp da pilha errada, acha
+`AT_BASE=0` e faulta em `0x283A0`.
+
+Causa no `OvsbMk/kernel/syscall_entry.asm`: a instrução `syscall` guarda
+`rcx` (RIP) e `r11` (RFLAGS) e o `xchg rsp,[current_rsp0]` guarda o RSP do
+usuário. O handler C escreve `regs[15]=entry` e `regs[18]=newrsp`, mas o
+caminho de retorno restaurava os valores **antigos** do stash — o processo
+volta para o dash na pilha do dash. O RIP `0x4005EA29` é ambíguo porque o
+`_start_c` do musl fica no mesmo offset no dash e no Xorg.
+
+Correção: sinalizadores `g_exec_return/g_exec_rip/g_exec_rsp` escritos pelo
+`execve` e consultados no retorno da syscall, trocando RIP/RSP pelos novos
+e restaurando `current_rsp0` com o topo do kernel salvo. O sinalizador é
+`int` (4 bytes), então o asm usa `cmp/mov dword` — com `qword` ele invadia
+`g_exec_rip` e travava o filho logo após o `fork()`.
+
+Resultado verificado: `#PF` em `0x283A0` desapareceu e o Xorg agora inicializa
+extensões e dispositivos de entrada (`XINPUT: Adding extended input device`),
+abrindo `/tmp/.X11-unix`. Ainda resta um `#PF` novo em `CR2=0x202`,
+`err=0x15` (RSVD=1), com `RIP=0x202` e `RCX=0x40260A38`, após
+`[fs0x00000057 rip=0x402625CB]` — diagnóstico em aberto.
