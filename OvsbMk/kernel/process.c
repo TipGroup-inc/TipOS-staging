@@ -571,13 +571,17 @@ uint64_t setup_linux_user_stack(pcb_t *pcb, uint64_t user_stack_top,
 
     /* ~~ Ambiente: ponteiros + NULL terminador ~~
      * AGORA com variaveis de verdade! O musl procura o environ
-     * logo apos o argv — e o FVWM le o DISPLAY daqui~ kyun~ */
+     * logo apos o argv — e o FVWM le o DISPLAY daqui~ kyun~
+     * Ordem Linux (baixo→alto): argc, argv[], 0, envp[], 0, auxv[].
+     * Escrevendo de tras pra frente: auxv, 0 (env), envp, 0 (argv),
+     * argv, argc. Antes had 2 zeros antes do env e nenhum depois,
+     * o que deixava environ vazio e o AT_PHDR/AT_BASE fora do alcance. */
+    *--sp = 0;   /* termina o envp[] */
     for (int i = envc - 1; i >= 0; i--) *--sp = env_ptrs[i];
-    *--sp = 0;
+    *--sp = 0;   /* termina o argv[] */
 
     /* ~~ Argumentos: o array de ponteiros + argc ~~ */
     if (argc > 0 && argv) {
-        *--sp = 0;  /* NULL termina o argv[] */
         for (int i = argc - 1; i >= 0; i--) *--sp = str_ptrs[i];
         *--sp = (uint64_t)argc;
     } else {

@@ -332,12 +332,13 @@ static void cmd_exec(const char *args) {
                 uint64_t *kframe = (uint64_t *)pcb_table[i].kernel_rsp;
                 /* ~~ Ambiente minimo: DISPLAY=:0 pro FVWM achar o
                  * servidor X~ (o musl le da area envp da pilha)~~ */
-                static char *exec_env[] = { "DISPLAY=:0", "PATH=/bin", "LD_LIBRARY_PATH=/lib" };
+                static char *exec_env[] = { "DISPLAY=:0", "PATH=/bin", "LD_LIBRARY_PATH=/lib",
+                                            "HOME=/home/user", "SHELL=/bin/sh" };
                 uint64_t atbase = dyn_is_dynamic ? dyn_interp_entry : elf_base;
                 kframe[18] = setup_linux_user_stack(&pcb_table[i], kframe[18],
                                                      main_phdr_addr, elf_phent, elf_phnum,
                                                      atbase, argv, argc,
-                                                     exec_env, 0); /* TESTE A/B: sem envp */
+                                                     exec_env, 5);
                 /* ~~ debug: dump dos primeiros qwords da user stack ~~ */
                 if (dyn_is_dynamic) {
                     uint64_t *usp = (uint64_t *)kframe[18];
