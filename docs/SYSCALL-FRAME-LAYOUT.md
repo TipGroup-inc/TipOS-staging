@@ -367,3 +367,40 @@ Estado final: a escrita está localizada no tempo e no endereço, mas a
 instrução escritora ainda não foi identificada. Corrigir o caminho de
 `#DB` para torná-lo reentrante é pré-requisito para usar essa técnica e
 capturar o RIP exato.
+
+## 15. Requisitos de página no `#PF` em `0x216` (2027-02-26)
+
+Despejei os quatro níveis da walk no momento do fault, com `CR3=0x00805000`
+(PML4 do PID 3). Para `CR2=0x216`, os índices são todos zero:
+
+```
+[pg216] cr3=0x00805000 i=0,0,0,0
+        p4[0]=0x0000000000806027
+        p3[0]=0x0000000000807027
+        p2[0]=0x0000000000811063
+        p1[0]=0x0000000000000063  -> normalizado para 0x0000000000000007
+```
+
+Decodificação dos bits (Intel SDM Vol. 3A, paginação):
+
+| nível | valor | bits |
+|---|---|---|
+| PML4[0] | `0x806027` | P \| RW \| US \| A |
+| PDPT[0] | `0x807027` | P \| RW \| US \| A |
+| PD[0] | `0x811063` | P \| RW \| US \| A \| D (não é huge page) |
+| PT[0] | `0x63` → `0x07` | P \| RW \| US \| A \| D → P \| RW \| US |
+
+Correção de uma leitura anterior: `err=0x15` é `P=1`, `W/R=0`, `U/S=1`,
+`RSVD=0`, `I/D=1` — **não** há bit reservado ligado. O fault é uma
+violação de proteção em fetch de instrução, não um `RSVD=1`.
+
+Conclusão sobre os requisitos de página: os quatro níveis já satisfazem o
+necessário para um fetch de instrução em CPL3 — P=1, U/S=1, RW=1 e NX=0
+(bit 63 zerado em todos os níveis). O handler ainda normaliza a PTE e
+executa `invlpg` antes de retornar, e a PTE permanece limpa nos faults
+seguintes. Portanto a configuração de paginação **não é a causa** do
+`#PF` em `0x216`: o endereço executado não deveria ser `0x216`, e sim o
+entry do clone (`0x40261F90`). O problema continua sendo a troca do
+RIP no frame do PID 3, documentada nas seções anteriores.
+
+A instrumentação foi removida; kernel e ISO reconstruídos.
