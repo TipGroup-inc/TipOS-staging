@@ -613,6 +613,18 @@ static uint64_t child_frame_for(uint64_t child_pml4, uint64_t va) {
     uint64_t *pt   = (uint64_t *)(uintptr_t)(pd[(va >> 21) & 0x1FF] & ~0xFFFULL);
     uint64_t pte   = pt[(va >> 12) & 0x1FF];
     if (!(pte & 1)) return 0;
+    /* ~~ split_2mb_pde preserva os frames do PAI e map_user_4kb nao
+     * aloca nada quando o PTE ja existe. Sem isso o filho compartilha
+     * a MESMA pagina fisica da pilha: o canary do dash e escrito pelo
+     * pai depois do fork -> __stack_chk_fail -> hlt -> #GP. Forca
+     * frame novo antes de copiar o conteudo. */
+    {
+        void *fresh = mmap_user(0, 4096, 3, 0);
+        if (!fresh) return 0;
+        pt[(va >> 12) & 0x1FF] = ((uint64_t)(uintptr_t)fresh & ~0xFFFULL) | 0x07;
+        __asm__ volatile("invlpg (%0)" :: "r"(va) : "memory");
+        pte = pt[(va >> 12) & 0x1FF];
+    }
     return pte & 0x000FFFFFFFFFF000ULL;   /* só bits 51:12 (NX/avail fora!) */
 }
 
