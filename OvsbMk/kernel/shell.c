@@ -605,12 +605,20 @@ static int shell_boot_script(void) {
 /* ~~ Inicializando~~ torce pra não dar panic! */
 /* ~ essa demorou pra debugar, respeita ~ */
 void shell_init(void) {
+    uint32_t sz_init = 0;
+    uint8_t attr_init = 0;
     cmd_pos = 0;
     console_write("OvsbMkM Kernel Console\n");
-    /* ~~ boot.conf manda na userland; fallback era o par HELLO/TTEST ~~ */
-    if (!shell_boot_script()) {
-        cmd_exec("/bin/HELLO");
-        cmd_exec("/bin/TTEST");
+    /* ~~ init da userland manda na sequencia de boot; o kernel so
+     * executa o script e volta ao prompt. Sem parse de boot.conf
+     * nem delays escritos em C aqui dentro. ~~ */
+    if (vfs_stat_size("/etc/init", &sz_init, &attr_init) < 0 || sz_init == 0) {
+        if (!shell_boot_script()) {
+            cmd_exec("/bin/HELLO");
+            cmd_exec("/bin/TTEST");
+        }
+    } else {
+        cmd_exec("/bin/sh /etc/init &");
     }
     /* ~~ cwd fake sob ext2 — os paths de exec são absolutos~~ */
     /* TIPOS-TEST: DISP desligado pra liberar o framebuffer pro Xorg.

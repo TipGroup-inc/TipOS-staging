@@ -1451,6 +1451,19 @@ void syscall_handler(uint64_t *regs) {
         ret = process_current_pid();
         break;
 
+    case 79: { /* getcwd — o dash chama ao abrir script */
+        char *buf = (char *)a1;
+        uint64_t sz = a2;
+        pcb_t *p = process_current();
+        const char *cwd = (p && p->cwd[0]) ? p->cwd : "/";
+        uint64_t n = 0;
+        while (cwd[n]) n++;
+        if (!buf || sz < n + 1) { ret = (uint64_t)-34; break; } /* ERANGE */
+        for (uint64_t i = 0; i <= n; i++) buf[i] = cwd[i];
+        ret = n;
+        break;
+    }
+
     case SYS_getuid:
     case SYS_geteuid:
     case SYS_getgid:
@@ -2647,14 +2660,20 @@ void syscall_handler(uint64_t *regs) {
         break;
     }
 
-    /* ~~ Linux nanosleep (234) ~ "Dorme um pouquinho!" ~~
-     * Só retorna 0 — sem sleep real nesse stub~
-     * (dormir é pra fracos, a gente só finge que dormiu~
-     *  igual quando você diz que vai dormir cedo e fica
-     *  vendo video até as 3 da manhã~ hihi) */
-    case SYS_nanosleep:
+    /* ~~ Linux nanosleep (234) ~ sleep real baseado no tick do PIT ~~
+     * A musl chama clock_nanosleep(230), mas um sleep minimalista pode
+     * chamar nanosleep(35) direto — mapeado pra 234 no dispatcher.
+     * Faz yield enquanto o tick nao chega: o timer continua correndo
+     * tanto em ring 0 quanto em ring 3 (ver pit.c). */
+    case SYS_nanosleep: {
+        const struct { long tv_sec; long tv_nsec; } *rq = (const void *)a1;
+        if (!rq) { ret = -1; break; }
+        uint64_t ns = (uint64_t)rq->tv_sec * 1000000000ULL + (uint64_t)rq->tv_nsec;
+        uint64_t target = timer_ticks + (ns + 9999999ULL) / 10000000ULL; /* 100 Hz */
+        while ((int64_t)(timer_ticks - target) < 0) proc_yield();
         ret = 0;
         break;
+    }
 
     /* ~~ Linux uname (63) ~ "Quem sou eu?" ~~
      * Preenche struct utsname com identidade do sistema.
@@ -2791,11 +2810,21 @@ void syscall_handler(uint64_t *regs) {
         int arg = (int)a3;
         if (fd < 0 || fd >= MAX_FDS) { ret = -1; break; }
         switch (cmd) {
+        case 0: { /* F_DUPFD — o dash usa ao redirecionar script */
+            int nfd = fd;
+            while (nfd < MAX_FDS && fds[nfd].used) nfd++;
+            if (nfd >= MAX_FDS) { ret = -1; break; }
+            fds[nfd] = fds[fd];
+            ret = nfd;
+            break;
+        }
         case 1: /* F_GETFD */ ret = fds[fd].flags & O_CLOEXEC ? 1 : 0; break;
         case 2: /* F_SETFD */ fds[fd].flags = (fds[fd].flags & ~O_CLOEXEC) | (arg & O_CLOEXEC); ret = 0; break;
         case 3: /* F_GETFL */ ret = fds[fd].flags; break;
         case 4: /* F_SETFL */ fds[fd].flags = arg; ret = 0; break;
-        default: ret = -1; break;
+        /* ~~ shell moderno pergunta F_GETLK/F_SETLK/F_GETPIPE_SZ etc.
+         * sem locks de verdade no TipOS: aceita e responde neutro. */
+        default: ret = 0; break;
         }
         break;
     }
