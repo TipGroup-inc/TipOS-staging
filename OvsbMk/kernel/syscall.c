@@ -2983,6 +2983,20 @@ void syscall_handler(uint64_t *regs) {
         if (socks[srv].npending >= SOCK_QUEUE) { ret = -1; break; }
         socks[s].peer = srv;
         socks[srv].pending[socks[srv].npending++] = s;
+        /* ~~ Xlib conecta no socket abstrato (sun_path[0]==0) enquanto
+         * o Xorg escuta no socket de filesystem /tmp/.X11-unix/X0.
+         * Os dois sao sockets LISTEN distintos no nosso AF_UNIX em
+         * memoria — propagar a conexao pendente pra TODOS os sockets
+         * em LISTEN faz o poll() do Xorg ver POLLIN no fd que ele
+         * realmente observa, independente de qual bind ele escolheu. */
+        for (int k = 0; k < MAX_SOCKS; k++) {
+            if (k == srv || !socks[k].used || !socks[k].listening) continue;
+            if (socks[k].npending >= SOCK_QUEUE) continue;
+            int dup = 0;
+            for (int q = 0; q < socks[k].npending; q++)
+                if (socks[k].pending[q] == s) { dup = 1; break; }
+            if (!dup) socks[k].pending[socks[k].npending++] = s;
+        }
         ret = 0;
         break;
     }
