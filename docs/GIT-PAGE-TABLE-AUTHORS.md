@@ -23,3 +23,29 @@ O `list_add` original escreve `prev`/`next` dentro do frame — foi esse
 metadado (`0x01A3FE68`) que apareceu no offset +8 da PDPT viva. As camadas
 posteriores tentaram isolar o fork e reservar os frames, mas o valor inválido
 em `PDPT[1]` continua aparecendo no boot do Xorg.
+
+## Autorização e falhas técnicas por autor
+
+Haruna Himekawa autorizou explicitamente a modificação do código que ela
+escreveu; nenhuma permissão adicional é necessária para corrigir as tabelas
+abaixo. Isto é proveniência de código, não atribuição de culpa.
+
+- Haruna Himekawa (`34694d35`, `6ce05558`): implementou o buddy, `list_add`/
+  `list_remove` (que gravam `prev`/`next` dentro do frame livre), `pml4_create`
+  como cópia rasa da raiz, `split_2mb_pde`, `pml4_add_user_4kb` e
+  `clone_identity_tables` sem tabelas privadas por processo. A falha técnica
+  deixada foi o compartilhamento de PDPT/PD/PT entre pai e filho e a ausência
+  de proteção para frames de tabela em relação ao metadata do buddy.
+- Gabicnt (`02d1c9c`): acrescentou `pml4_add_user_range` com U/S no PTE de 4 KB,
+  mas ainda sobre a raiz rasa — a correção cobria a permissão, não a
+  propriedade das tabelas.
+- levementesalgado (`216c79e`, `76f79bfc`, `738d75d`, `8b8fa66`): criou
+  `map_2mb_ensure`, trocou a alocação das tabelas para `mmap_user` (voltando
+  ao buddy), e depois tentou compensar com deep copy no fork, resize no
+  `execve` e `pmm_reserve_pt`. A falha técnica é ter colocado tabelas vivas no
+  mesmo pool que escreve metadados de free list; as camadas seguintes trataram
+  sintomas e não eliminaram essa origem.
+
+Estado: a tentativa de pool exclusivo de 2 MB (`pmm_alloc_pt`) produziu um
+novo `#PF` de escrita no framebuffer (`0xFD028000`, `err=0x02`), então foi
+revertida. O `#PF` original no entry do Xorg permanece sem correção.
