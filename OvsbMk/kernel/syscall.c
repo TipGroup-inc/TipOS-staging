@@ -2106,6 +2106,9 @@ void syscall_handler(uint64_t *regs) {
             me->pml4 = child_pml4;
             if (elf_bss_end) me->program_break = elf_bss_end;
             me->fs_base = 0;
+            /* ~~ novo _start da musl chama ARCH_SET_FS do zero: nao
+             * pode herdar o FS.base do binario anterior ~~ */
+            __asm__ volatile("wrmsr" :: "c"(0xC0000100), "a"(0), "d"(0));
         }
         for (int fd = 3; fd < MAX_FDS; fd++) fds[fd].used = 0;
 

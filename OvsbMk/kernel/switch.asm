@@ -94,6 +94,15 @@ context_switch_kern:
     mov [rdi + S_R15], r15
     fxsave [rdi + FPU_STATE]      ; XMM0-15 + MXCSR por processo
 
+    ; ~~ FS.base (TLS do musl) tambem precisa sobreviver ao bloqueio
+    ; dentro de syscall — sem isso o __errno_location do proximo
+    ; processo volta apontando pro TLS do processo anterior ~~
+    mov ecx, 0xC0000100
+    rdmsr
+    shl rdx, 32
+    or rax, rdx
+    mov [rdi + FS_BASE], rax
+
     ; ~~ restore: depende de COMO o next foi salvo!~~
     cmp dword [rsi + IN_KERN], 0
     jne .do_resume_kern
@@ -109,6 +118,11 @@ context_switch_kern:
     mov [tss + 4], rax
     mov [current_rsp0], rax
     fxrstor [rsi + FPU_STATE]     ; XMM0-15 + MXCSR do next
+    mov rax, [rsi + FS_BASE]      ; FS.base do next (TLS do musl)
+    mov rcx, 0xC0000100
+    mov rdx, rax
+    shr rdx, 32
+    wrmsr
     mov rbx, [rsi + S_RBX]
     mov rbp, [rsi + S_RBP]
     mov r12, [rsi + S_R12]
@@ -155,6 +169,11 @@ context_switch_kern:
     mov [tss + 4], rax
     mov [current_rsp0], rax
     fxrstor [rsi + FPU_STATE]     ; XMM0-15 + MXCSR do next
+    mov rax, [rsi + FS_BASE]      ; FS.base do next (TLS do musl)
+    mov rcx, 0xC0000100
+    mov rdx, rax
+    shr rdx, 32
+    wrmsr
     mov rbx, [rsi + S_RBX]
     mov rbp, [rsi + S_RBP]
     mov r12, [rsi + S_R12]
