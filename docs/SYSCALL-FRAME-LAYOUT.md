@@ -404,3 +404,21 @@ entry do clone (`0x40261F90`). O problema continua sendo a troca do
 RIP no frame do PID 3, documentada nas seções anteriores.
 
 A instrumentação foi removida; kernel e ISO reconstruídos.
+
+## 16. Tentativa: frame autoritativo a partir do PCB (2027-02-26)
+
+Tentei reconstruir `frame[15]/[17]/[18]` no `context_switch` a partir de
+`pcb->user_rip/user_rflags/user_rsp`, gravando o PCB de destino em
+`g_switch_pcb` antes dos pops.
+
+- Versão irrestrita: regrediu para `#PF` em `0x0` (RIP=0), porque
+  processos com campos zerados no PCB tinham o frame sobrescrito.
+- Versão com `test r11,r11`: regrediu para `#PF` em `0x20` no dash.
+- Versão só com `cmp qword [rsp],0x400000` (reconstruir apenas quando o
+  RIP do frame estivesse baixo): boot voltou a `exec=1`, mas o `#PF`
+  permaneceu em `0x216`.
+
+Ou seja: a reconstrução no `context_switch` não é o ponto onde o valor é
+corrompido, ou o ponteiro `g_switch_pcb` não é confiável naquele instante.
+As três variantes foram revertidas; kernel e ISO reconstruídos; árvore
+limpa. Não há correção verificada para o `#PF` em `0x216`.
