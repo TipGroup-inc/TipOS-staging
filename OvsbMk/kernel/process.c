@@ -629,7 +629,9 @@ static uint64_t child_frame_for(uint64_t child_pml4, uint64_t va) {
 }
 
 /* copia página user: fonte lida pelo VA direto (CR3 é o pai na syscall)~ */
-static void copy_user_space(uint64_t src_pml4_pa, uint64_t dst_pml4_pa) {
+static void copy_user_space(uint64_t src_pml4_pa, uint64_t dst_pml4_pa,
+                            uint64_t skip_a_lo, uint64_t skip_a_hi,
+                            uint64_t skip_b_lo, uint64_t skip_b_hi) {
     uint64_t *sp4 = (uint64_t *)(uintptr_t)src_pml4_pa;
     for (int i = 0; i < 512; i++) {
         uint64_t e4 = sp4[i];
@@ -648,6 +650,8 @@ static void copy_user_space(uint64_t src_pml4_pa, uint64_t dst_pml4_pa) {
                     uint64_t pa2 = e2 & 0x000FFFFFE00000ULL;   /* bits 51:21 */
                     for (int n = 0; n < 512; n++) {
                         uint64_t va = base + ((uint64_t)n << 12);
+                        if ((va >= skip_a_lo && va < skip_a_hi) ||
+                            (va >= skip_b_lo && va < skip_b_hi)) continue;
                         uint64_t fr = child_frame_for(dst_pml4_pa, va);
                         if (!fr) {
                             serial_puts("[fork!] huge sem frame va=");
@@ -679,6 +683,8 @@ static void copy_user_space(uint64_t src_pml4_pa, uint64_t dst_pml4_pa) {
                         uint64_t e1 = spt[n];
                         if (!(e1 & 1) || !(e1 & 4)) continue;
                         uint64_t va = base + ((uint64_t)n << 12);
+                        if ((va >= skip_a_lo && va < skip_a_hi) ||
+                            (va >= skip_b_lo && va < skip_b_hi)) continue;
                         uint64_t pa1 = e1 & 0x000FFFFFFFFFF000ULL;
                         uint64_t fr = child_frame_for(dst_pml4_pa, va);
                         if (!fr) {
@@ -751,7 +757,11 @@ int proc_fork(uint64_t *parent_kframe) {
     if (slot >= pcb_count) pcb_count = slot + 1;
 
     serial_puts("[fork] copiando memoria...\r\n");
-    copy_user_space(par->pml4, child_pml4);
+    copy_user_space(par->pml4, child_pml4,
+                    (uint64_t)(uintptr_t)kstack & ~0xFFFULL,
+                    ((uint64_t)(uintptr_t)kstack + STACK_SIZE + 0xFFF) & ~0xFFFULL,
+                    (par->rsp0 - STACK_SIZE) & ~0xFFFULL,
+                    (par->rsp0 + 0xFFF) & ~0xFFFULL);
     serial_puts("[fork] memoria ok\r\n");
 
     /* ~~ fd table própria pro filho — do POOL estático, no slot dele~~
