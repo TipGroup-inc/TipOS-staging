@@ -422,3 +422,31 @@ Ou seja: a reconstrução no `context_switch` não é o ponto onde o valor é
 corrompido, ou o ponteiro `g_switch_pcb` não é confiável naquele instante.
 As três variantes foram revertidas; kernel e ISO reconstruídos; árvore
 limpa. Não há correção verificada para o `#PF` em `0x216`.
+
+## 17. Handler `#DB` reentrante não entrega o RIP (2027-02-27)
+
+Substituí o `ISR_NOERR 1` por um `isr1` dedicado que desarma `DR7` antes
+de qualquer chamada C e então chama `dbg_watch_hit(rip)` com o RIP salvo
+pela CPU. O watchpoint foi armado em `&sp[15]` do PID 3 como antes.
+
+Resultado idêntico ao da seção 14:
+
+```
+[watch] armado em 0x01F79FD8
+[clone] tid=0x00000003
+[SYS 0x00000119 RIP=0x40260A38]
+[sch] nxt=0x00000003 cur=0x00000002
+<U>                         <-- QEMU aborta, sem [WATCH]
+PF=0
+```
+
+Mesmo com o desarme imediato de `DR7`, o trap não chega a imprimir. Isso
+indica que o abort não é recursão do handler: ou o QEMU não entrega o
+`#DB` para esse vetor, ou a escrita monitorada acontece num ponto em que
+o próprio encaminhamento de debug exception quebra a máquina antes do
+primeiro `push`.
+
+A instrumentação foi revertida; kernel e ISO reconstruídos; árvore limpa.
+O diagnóstico continua no mesmo ponto: há uma escrita no qword `sp[15]`
+do PID 3 no primeiro escalonamento, mas não há via de debug funcional
+para capturar a instrução autora.
