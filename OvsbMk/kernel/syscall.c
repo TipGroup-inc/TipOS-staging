@@ -143,6 +143,7 @@ void fds_close_exec(void *tab) {
 #define FD_FB    5
 #define FD_TTY   6
 #define FD_MICE  7
+#define FD_NULL  8
 
 /* ~~ device fds pro Xorg ~~
  * type 5 = /dev/fb0 (framebuffer: ioctls FBIO, mmap)
@@ -151,6 +152,7 @@ void fds_close_exec(void *tab) {
 #define FD_FB    5
 #define FD_TTY   6
 #define FD_MICE  7
+#define FD_NULL  8
 
 /* ~~ pipes (issue #52) ~~ um buffer por pipe, read/write pos separados */
 #define MAX_PIPES 8
@@ -238,7 +240,9 @@ static int str_equal(const char *a, const char *b);
 static int open_dev(const char *path) {
     if (!path || !path[0]) return -1;
     int type = -1;
-    if (str_equal(path, "/dev/fb0")) {
+    if (str_equal(path, "/dev/null")) {
+        type = FD_NULL;
+    } else if (str_equal(path, "/dev/fb0")) {
         type = FD_FB;
     } else if (str_equal(path, "/dev/input/mice")) {
         type = FD_MICE;
@@ -365,6 +369,8 @@ int vfs_stat_size(const char *name, uint32_t *size, uint8_t *attr) {
 static int sock_push(int s, const uint8_t *buf, int count);
 static int do_write_fd(int fd, const char *buf, int count) {
     /* hot path: sem debug do serial aqui (o log do Xorg inundava a porta~) */
+    if (fd >= 0 && fd < MAX_FDS && fds[fd].used && fds[fd].type == FD_NULL)
+        return count;  /* /dev/null: descarta */
     /* ~~ pipe em qualquer fd — DEPOIS de dup2(pw, 1) o stdout É o
      * pipe (Popen do Xorg depende disso!), console só se não for~~ */
     if (fd >= 0 && fd < MAX_FDS && fds[fd].used && fds[fd].type == 3) {
@@ -735,6 +741,10 @@ void syscall_handler(uint64_t *regs) {
         int fd = (int)a1;
         char *buf = (char *)a2;
         int count = (int)a3;
+        if (fd >= 0 && fd < MAX_FDS && fds[fd].used && fds[fd].type == FD_NULL) {
+            ret = 0;  /* /dev/null: EOF imediato */
+            break;
+        }
         {
             extern void *fds_debug_tab(void);
             serial_puts("[rd] fd="); serial_puthex((uint32_t)fd);
@@ -1449,6 +1459,10 @@ void syscall_handler(uint64_t *regs) {
 
     case SYS_getpid:
         ret = process_current_pid();
+        break;
+
+    case 109:   /* setpgid(0,0) — job em background do dash */
+        ret = 0;
         break;
 
     case 79: { /* getcwd — o dash chama ao abrir script */
