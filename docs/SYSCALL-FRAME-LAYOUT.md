@@ -253,3 +253,27 @@ comparação literal com os pop do `context_switch`), mas mudá-la sozinha
 não é suficiente — há outra dependência da ordem antiga em algum outro
 caminho (provavelmente o `isr_common`/`idt_handler`, que usa outro layout
 de `struct registers`). Requer diagnose adicional antes de nova tentativa.
+
+## 12. Mapeamento do `struct registers` em `idt.c` (2027-02-26)
+
+Levantamento completo dos quatro produtores/consumidores de frame:
+
+| caminho | onde | [0..14] | [15] | [16] | [17..21] |
+|---|---|---|---|---|---|
+| exceção / int 0x80 | `isr_common` (`idt.asm`) | `rax, rbx, rcx, rdx, rsi, rdi, rbp, r8..r15` | `int_no` | `err_code` | RIP, CS, RFLAGS, RSP, SS |
+| syscall | `syscall_entry.asm` | `r15, r14, r13, r12, rbp, rbx, r11, r10, r9, r8, rdi, rsi, rdx, rcx, rax` | RIP | CS | RFLAGS, RSP, SS (em [17..19]) |
+| IRQ0 (ring 3) | `idt.asm` `.from_user` | `rax, rcx, rdx, rsi, rdi, r8..r15` | RIP | CS | RFLAGS, RSP, SS (em [17..19]) |
+| resume | `context_switch` (`switch.asm`) | desempilha `r15..rax` | RIP | CS | RFLAGS, RSP, SS |
+
+O `idt_handler` (C) só é chamado por `isr_common` e lê `regs[15]=int_no`,
+`regs[16]=err_code` e `regs[17]=RIP`, `regs[18]=CS`, `regs[19]=RFLAGS`,
+`regs[20]=RSP` — esse deslocamento de 2 qwords é **por projeto** daquele
+caminho. O `timer_tick_handler` é `void` e não consome slots.
+
+Conclusão do mapeamento: os frames que o `context_switch` precisa
+(syscall e IRQ0) já tinham os 5 qwords de `iretq` em `[15..19]` e os
+15 registradores na ordem que o `context_switch` desempilha. A ordem
+de push do IRQ0 estava diferente, mas ao trocá-la sozinha o dash
+regrediu para `#PF` em `0x50` antes do `execve`, o que prova que algum
+outro consumidor depende da ordem antiga — sem instrumentação adicional
+para identificar esse consumidor, não há correção segura para aplicar.
