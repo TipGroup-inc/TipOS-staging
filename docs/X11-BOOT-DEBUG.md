@@ -149,3 +149,49 @@ tentativas revertidas e evidências com PID, está em
 `docs/SYSCALL-FRAME-LAYOUT.md`. Próximo passo: identificar o consumidor que
 ainda depende da ordem antiga dos registradores no IRQ0 antes de nova
 alteração de assembly.
+
+## 10. Fallback `libinput` e o thread PID 3 (2027-02-26)
+
+O Xorg 21.1.13 não encontra um módulo carregável para o driver `kbd`
+embutido e cai no fallback `libinput`, que também não está presente na
+rootfs:
+
+```
+(II) Module "kbd" linked into the binary
+(EE) LoadModule: Module kbd does not have a kbdModuleData data object.
+(EE) Failed to load module "kbd" (invalid module, 0)
+(EE) No input driver matching `kbd'
+(II) Falling back to input driver `libinput'
+(WW) Warning, couldn't open module libinput
+(EE) Failed to load module "libinput" (module does not exist, 0)
+```
+
+Logo depois dessa sequência — 14 linhas no log headless — aparece
+`[clone] tid=0x00000003`, o thread cujo frame é corrompido em
+`docs/SYSCALL-FRAME-LAYOUT.md`. Ou seja, o pedido de `libinput` é o
+gatilho observável para a criação do PID 3 e, portanto, para o `#PF` em
+`0x216`.
+
+Tentei desligar a adição automática pelo `xorg.conf` com
+`AutoAddDevices "false"` e `AllowEmptyInput "true"` no `ServerFlags` [8].
+O manual confirma que `AutoAddDevices=false` impede dispositivos vindos
+dos backends HAL/udev. Não funcionou: o Xorg 21.1.13 continuou adicionando
+o driver padrão `kbd`, falhando nele e caindo em `libinput` de novo.
+O `allowEmptyInput` também não foi suficiente porque o servidor insiste no
+teclado padrão quando não há `InputDevice` explícito. O `xorg.conf` foi
+restaurado do `assets/x11-runtime.tar.gz` (ele é ignorado pelo Git e vivia
+apenas no overlay `rootfs-extra/`).
+
+Próximo passo: decidir entre fornecer um módulo `libinput` real, corrigir
+o `LoadModule` do `kbd` embutido no binário do Xorg, ou fornecer um
+`InputDevice` explícito que evite o caminho de auto-detecção.
+
+## Sources
+
+[2] https://cs61.seas.harvard.edu/site/pdf/x86-64-abi-20210928.pdf — SysV AMD64 ABI
+[3] https://git.musl-libc.org/cgit/musl/plain/src/env/__init_tls.c — musl __init_tls
+[4] https://git.musl-libc.org/cgit/musl/plain/crt/x86_64/crt_arch.h — musl x86_64 crt_arch
+[5] https://git.musl-libc.org/cgit/musl/plain/src/thread/x86_64/clone.s — musl clone.s
+[6] https://git.musl-libc.org/cgit/musl/tree/src/env/__libc_start_main.c — musl __libc_start_main
+[7] https://github.com/mikecubed/m3OS/blob/main/docs/12-posix-compatibility-layer.md — auxv tags needed by musl
+[8] https://man.archlinux.org/man/extra/xorg-server/xorg.conf.d.5.en — xorg.conf.d(5) manual

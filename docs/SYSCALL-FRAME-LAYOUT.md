@@ -320,3 +320,11 @@ de push do IRQ0 estava diferente, mas ao trocá-la sozinha o dash
 regrediu para `#PF` em `0x50` antes do `execve`, o que prova que algum
 outro consumidor depende da ordem antiga — sem instrumentação adicional
 para identificar esse consumidor, não há correção segura para aplicar.
+
+## 13. Gatilho observável: fallback `libinput` (2027-02-26)
+
+No log headless, o Xorg falha em carregar o driver `kbd`, cai no fallback
+`libinput` (módulo ausente) e **14 linhas depois** cria o thread PID 3 via
+`clone`. Esse é o thread cujo frame de retorno é corrompido em `0x216`.
+Tentativa de desativar a auto-detecção via `xorg.conf` não surtiu efeito;
+detalhes em `docs/X11-BOOT-DEBUG.md`, seção 10.
