@@ -2087,8 +2087,12 @@ void syscall_handler(uint64_t *regs) {
          * antes de qualquer syscall do novo binario. O kernel ja esta
          * mapeado na PML4 atual; carregar o ELF nela e deixar o CR3
          * quieto e caminho que funciona. */
-        uint64_t child_pml4 = pml4_get_current();
+        pcb_t *_me0 = process_current();
+        uint64_t child_pml4 = _me0 ? _me0->pml4 : pml4_get_current();
         if (!child_pml4) { kfree(buf); ret = -1; break; }
+        /* ~~ garante que CR3 seja exatamente a PML4 do processo: o loader
+         * escreve tabelas nela e o iretq do syscall retorna com esse CR3. */
+        __asm__ volatile("mov %0, %%cr3" :: "r"(child_pml4) : "memory");
         Elf64_Ehdr *ehdr = (Elf64_Ehdr *)buf;
         uint64_t elf_base = (ehdr->e_type == 3) ? elf64_pie_base() : 0;
         uint64_t elf_phdr = 0, elf_bss_end = 0;

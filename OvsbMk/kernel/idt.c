@@ -218,21 +218,28 @@ void idt_handler(uint64_t *regs) {
                 int pi = (cr2 >> 39) & 0x1FF, qi = (cr2 >> 30) & 0x1FF;
                 int di = (cr2 >> 21) & 0x1FF, ti = (cr2 >> 12) & 0x1FF;
                 void *mmap_user_k(int len);
+                extern void pmm_reserve_pt(void *p);
                 if (!(p4[pi] & 1)) {
                     void *t = mmap_user_k(4096); if (!t) goto pf_dump;
+                    pmm_reserve_pt(t);
                     for (int i=0;i<512;i++) ((uint64_t*)t)[i]=0;
+                    pmm_reserve_pt(t);
                     p4[pi] = (uint64_t)(uintptr_t)t | 0x07;
                 }
                 uint64_t *p3 = (uint64_t *)(uintptr_t)(p4[pi] & ~0xFFFULL);
                 if (!(p3[qi] & 1)) {
                     void *t = mmap_user_k(4096); if (!t) goto pf_dump;
+                    pmm_reserve_pt(t);
                     for (int i=0;i<512;i++) ((uint64_t*)t)[i]=0;
+                    pmm_reserve_pt(t);
                     p3[qi] = (uint64_t)(uintptr_t)t | 0x07;
                 }
                 uint64_t *p2 = (uint64_t *)(uintptr_t)(p3[qi] & ~0xFFFULL);
                 if (!(p2[di] & 1)) {
                     void *t = mmap_user_k(4096); if (!t) goto pf_dump;
+                    pmm_reserve_pt(t);
                     for (int i=0;i<512;i++) ((uint64_t*)t)[i]=0;
+                    pmm_reserve_pt(t);
                     p2[di] = (uint64_t)(uintptr_t)t | 0x07;
                 } else if (p2[di] & 0x80) {
                     /* ~~ huge page (ELF loader mapeia com 2MB): divide
@@ -243,6 +250,7 @@ void idt_handler(uint64_t *regs) {
                     uint64_t base = huge & ~0x1FFFFFULL;
                     uint64_t flags = huge & 0xFFFUL & ~0x80ULL;
                     void *t = mmap_user_k(4096); if (!t) goto pf_dump;
+                    pmm_reserve_pt(t);
                     for (int i=0;i<512;i++)
                         ((uint64_t*)t)[i] = base + (uint64_t)i * 4096 + flags;
                     p2[di] = (uint64_t)(uintptr_t)t | flags;
@@ -260,6 +268,7 @@ void idt_handler(uint64_t *regs) {
                 /* ~~ primeiro toque: frame fresco zerado ~~ */
                 void *fr = mmap_user_k(4096);
                 if (!fr) goto pf_dump;
+                pmm_reserve_pt(fr);
                 p1[ti] = (uint64_t)(uintptr_t)fr | 0x07;
                 {
                     extern int g_pf_fix_count;
