@@ -720,7 +720,7 @@ int proc_fork(uint64_t *parent_kframe) {
     void *kstack = kmalloc(STACK_SIZE);
     if (!kstack) { serial_puts("[fork] sem kstack\r\n"); return -1; }
 
-    uint64_t child_pml4 = pml4_create();
+    uint64_t child_pml4 = pml4_deep_copy_user();
     if (!child_pml4) { kfree(kstack); serial_puts("[fork] sem pml4\r\n"); return -1; }
 
     pcb_t *p = &pcb_table[slot];

@@ -34,6 +34,7 @@ void munmap_all_user(void);
 
 uint64_t pml4_get_current(void);
 uint64_t pml4_create(void);
+uint64_t pml4_deep_copy_user(void);
 void pml4_load(uint64_t pml4_pa);
 void pml4_restore(uint64_t pml4_pa);
 void pml4_destroy(uint64_t pml4_pa);

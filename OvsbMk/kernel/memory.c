@@ -500,6 +500,49 @@ uint64_t pml4_create(void) {
     return (uint64_t)(uintptr_t)new_pml4;
 }
 
+/* ~~ pml4_deep_copy_user ~ cópia PRIVADA das tabelas da metade de usuario
+ * (PML4[0..255]). A metade do kernel (256..511) pode ser compartilhada:
+ * e somente leitura para ring 3. Sem isso o fork aponta filho e pai para
+ * o MESMO PDPT/PD/PT fisico, e um split_2mb_pde() ou pml4_add_user() no
+ * filho reescreve a pagina de tabela do pai — canary do dash corrompido,
+ * __stack_chk_fail() e #GP intermitente. As PTEs ainda apontam para os
+ * frames de dados do pai; o copy_user_space() troca cada uma por um
+ * frame novo em seguida. */
+uint64_t pml4_deep_copy_user(void) {
+    uint64_t *cur = (uint64_t *)pml4_get_current();
+    uint64_t *np = (uint64_t *)page_alloc();
+    if (!np) return 0;
+
+    for (int i = 0; i < 512; i++) {
+        if (!(cur[i] & 1)) { np[i] = 0; continue; }
+        if (i >= 256) { np[i] = cur[i]; continue; }
+
+        uint64_t *opdpt = (uint64_t *)(uintptr_t)(cur[i] & ~0xFFFULL);
+        uint64_t *npdpt = (uint64_t *)page_alloc();
+        if (!npdpt) return 0;
+        np[i] = (uint64_t)(uintptr_t)npdpt | (cur[i] & 0xFFFULL);
+
+        for (int j = 0; j < 512; j++) {
+            if (!(opdpt[j] & 1)) { npdpt[j] = 0; continue; }
+            uint64_t *opd = (uint64_t *)(uintptr_t)(opdpt[j] & ~0xFFFULL);
+            uint64_t *npd = (uint64_t *)page_alloc();
+            if (!npd) return 0;
+            npdpt[j] = (uint64_t)(uintptr_t)npd | (opdpt[j] & 0xFFFULL);
+
+            for (int k = 0; k < 512; k++) {
+                if (!(opd[k] & 1)) { npd[k] = 0; continue; }
+                if (opd[k] & 0x80) { npd[k] = opd[k]; continue; }
+                uint64_t *opt = (uint64_t *)(uintptr_t)(opd[k] & ~0xFFFULL);
+                uint64_t *npt = (uint64_t *)page_alloc();
+                if (!npt) return 0;
+                for (int n = 0; n < 512; n++) npt[n] = opt[n];
+                npd[k] = (uint64_t)(uintptr_t)npt | (opd[k] & 0xFFFULL);
+            }
+        }
+    }
+    return (uint64_t)(uintptr_t)np;
+}
+
 /* ~~ pml4_load ~~ */
 /* ~ cuidado que essa aqui morde ~ */
 void pml4_load(uint64_t pml4_pa) {
