@@ -1,5 +1,48 @@
 # Layout do frame de retorno ao ring 3 (syscall / fork / clone / execve)
 
+## Resumo executivo (estado em 2027-02-26)
+
+A cadeia kernel → init userland → `execve` → paginação → Xorg avançou até o
+Xorg imprimir o banner, inicializar extensões e abrir `/tmp/.X11-unix`.
+FVWM e Xterm **ainda não foram confirmados visualmente**.
+
+O `#PF` original em `CR2=0x283A0` (musl `_start_c` lendo auxv da pilha
+antiga do dash) foi resolvido: o retorno da syscall agora usa o entry e o
+RSP novos do `execve` (`b8644eb`). Ainda resta um `#PF` em `CR2=0x216`,
+`err=0x15`, `RIP=0x216`, ligado ao frame do thread PID 3 criado por
+`clone`.
+
+Três correções estruturais foram aplicadas e estão no código:
+
+1. `b8644eb` — `execve` retorna no entry/pilha novos no caminho `syscall`.
+2. `f384f35` — syscall, `fork`, `clone` e `setup_user_stack` passaram a
+   usar o mesmo frame de 20 qwords (15 regs + RIP/CS/RFLAGS/RSP/SS).
+3. `ce7be23` — `context_switch_kern` separa contexto C do trapframe: ao
+   acordar, `kernel_rsp` é reapontado para o trapframe fixo.
+
+Quatro hipóteses foram testadas e **revertidas** por não terem resolvido o
+`#PF` restante: pool de tabelas no heap (`vesa_draw_cell`), restauração do
+`kernel_rsp` antes do `ret` (`#UD` em `0xEF`), instrumentação de syscall do
+PID 3 (o PID nunca chega ao dispatcher) e unificação da ordem dos push do
+IRQ0 (regressão: dash faulta em `0x50`).
+
+Autoria: as correções de page table e frames foram feitas por
+Haruna Himekawa com autorização registrada em
+`docs/GIT-PAGE-TABLE-AUTHORS.md`; a análise e a instrumentação desta
+investigação estão registradas nos commits abaixo.
+
+| commit | data | efeito verificado |
+|---|---|---|
+| `39074c1` | 2027-02-21 | pool físico separado para tabelas; `#PF` do framebuffer desapareceu |
+| `60c25c0` | 2027-02-23 | auxv escrito pelo kernel confirmado correto |
+| `b8644eb` | 2027-02-24 | `#PF` em `0x283A0` eliminado; Xorg chega ao banner |
+| `f384f35` | 2027-02-25 | frames unificados; `#PF` mudou para `0x216` |
+| `ce7be23` | 2027-02-26 | separação C/trapframe aplicada; `#PF` em `0x216` persiste |
+| `7f97e02` | 2027-02-26 | PID 3 nunca entra no dispatcher antes do fault |
+| `293d194` | 2027-02-26 | diagnóstico fechado: corrupção após primeira preempção do PID 3 |
+| `17d6348` | 2027-02-26 | unificação IRQ0 revertida por regressão em `0x50` |
+| `aecb424` | 2027-02-26 | mapeamento completo dos quatro produtores de frame |
+
 ## 1. Manual: o que a CPU exige
 
 O `IRETQ` (Intel SDM Vol. 3A, "IRET") consome cinco qwords na pilha, nesta
@@ -125,7 +168,7 @@ timeout 60 qemu-system-x86_64 -boot order=d -cdrom TipOS.iso -m 512M \
 tr '\r' '\n' < build/x11-frame.log | grep -a 'PF@'
 ```
 
-## 8. Tentativa xv6/Linux: separar contexto C do trapframe (2027-02-26)
+## 7. Tentativa xv6/Linux: separar contexto C do trapframe (2027-02-26)
 
 Aplicação do modelo descrito para o `context_switch_kern`:
 
@@ -157,7 +200,7 @@ Estado: sem janela confirmada; `PF=0` foi obtido apenas numa variante em que
 a restauração do `kernel_rsp` era feita antes do `ret`, mas ela trocava o
 `#PF` por `#UD` em `0xEF` e por isso foi descartada.
 
-## 9. Instrumentação da entrada de syscall do PID 3 (2027-02-26)
+## 8. Instrumentação da entrada de syscall do PID 3 (2027-02-26)
 
 Adicionei, em `syscall_linux.zig`, um despejo condicional no início do
 `syscall_handler_zig` para `process_current_pid() == 3`, imprimindo
@@ -174,7 +217,7 @@ Isso descarta a hipótese de que `RCX` da entrada de syscall esteja
 gravando `0x216`. A instrumentação foi removida; kernel e ISO foram
 reconstruídos.
 
-## 10. Diagnóstico completo da corrupção do frame do PID 3 (2027-02-26)
+## 9. Diagnóstico completo da corrupção do frame do PID 3 (2027-02-26)
 
 Instrumentação combinada:
 
@@ -222,7 +265,7 @@ necessário é um `watchpoint` de hardware (DR0/DR3) sobre o endereço do
 qword `pcb_table[3].kernel_rsp + 15*8` para identificar a instrução exata
 que troca `0x40261F90` por `0x216`.
 
-## 11. Tentativa de unificar a ordem dos 15 push do IRQ0 (2027-02-26)
+## 10. Tentativa de unificar a ordem dos 15 push do IRQ0 (2027-02-26)
 
 Aplicada a correção cirúrgica proposta: o caminho `.from_user` do IRQ0 em
 `idt.asm` passou a empilhar os 15 registradores na mesma ordem da
@@ -254,7 +297,7 @@ não é suficiente — há outra dependência da ordem antiga em algum outro
 caminho (provavelmente o `isr_common`/`idt_handler`, que usa outro layout
 de `struct registers`). Requer diagnose adicional antes de nova tentativa.
 
-## 12. Mapeamento do `struct registers` em `idt.c` (2027-02-26)
+## 11. Mapeamento do `struct registers` em `idt.c` (2027-02-26)
 
 Levantamento completo dos quatro produtores/consumidores de frame:
 

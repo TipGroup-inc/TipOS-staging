@@ -133,8 +133,19 @@ continuam sendo compilados por `make userland-bin` / `tools/build-dash.sh`.
 
 ## 9. Estado atual / próximo passo
 
-Com o tick corrigido, a cadeia completa executa via `make run-test`:
-`XORG &` → `@delay 4000` → `FVWM &` → `@delay 1000` → `XTERM &`. Não há
-`PF@` na serial. Próximo passo: validar visualmente no QEMU com display
-(não headless) que a janela do xterm aparece decorada pelo FVWM e que o
-teclado/mouse funcionam; conferir o socket `/tmp/.X11-unix/X0`.
+A cadeia `XORG &` → `@delay` → `FVWM &` → `XTERM &` é disparada pelo
+`/etc/init`, mas a validação headless atual mostra:
+
+```
+exec=1
+PF@0x00000216 ... RIP=0x00000216
+[open] /tmp/.X11-unix
+```
+
+O Xorg chega ao banner, inicializa extensões e dispositivos de entrada e
+abre `/tmp/.X11-unix`. Não há confirmação visual de janela com FVWM/Xterm.
+O diagnóstico completo da cadeia de frames de retorno ao ring 3, incluindo
+tentativas revertidas e evidências com PID, está em
+`docs/SYSCALL-FRAME-LAYOUT.md`. Próximo passo: identificar o consumidor que
+ainda depende da ordem antiga dos registradores no IRQ0 antes de nova
+alteração de assembly.
