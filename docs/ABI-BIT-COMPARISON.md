@@ -74,3 +74,26 @@ Sources:
 [5] https://git.musl-libc.org/cgit/musl/plain/src/thread/x86_64/clone.s — musl clone.s
 [6] https://git.musl-libc.org/cgit/musl/tree/src/env/__libc_start_main.c — musl __libc_start_main
 [7] https://github.com/mikecubed/m3OS/blob/main/docs/12-posix-compatibility-layer.md — auxv tags needed by musl
+
+## 6. AT_BASE escrito pelo kernel vs. lido pelo musl
+
+Desmontagem do `_start_c` do Xorg (offset `0x5E903`): o registrador `RDI`
+usado como base de relocação vem de `aux[7]` (`AT_BASE`); se for zero, o
+código calcula a base por `AT_PHDR`/`_DYNAMIC` e passa a ler endereços de
+link-time baixos — que é onde ocorre o `#PF` (`CR2=0x283A0`).
+
+Instrumentação do `execve` confirmou que o kernel grava a pilha corretamente:
+
+```
+[auxdump] base=0x40000000 phdr=0x40000040 argc=0x00000006 envc=0x00000006
++0x78=0x00000019 (AT_RANDOM)  +0x88=0x00000007  +0x90=0x40000000 (AT_BASE)
+[execve] ok: /bin/XORG newrsp=0x01A2FE68 frame18=0x01A2FE68
+```
+
+No `#PF` (PID 2, `RIP=0x4005EA29`) o `RDI` é zero e o valor lido da pilha
+não bate com o que o kernel escreveu. Portanto a suspeita remanescente não é
+o conteúdo do auxv nem a ausência do tipo 25: é a **coerência entre o
+endereço virtual usado pelo usuário e o frame físico escrito pelo kernel**
+no mapeamento da pilha do `execve`. A correção de `AT_RANDOM=25` e a
+marcação U/S por PTE de 4 KB estão mantidas; esta última inconsistência
+continua aberta.
