@@ -771,6 +771,8 @@ int proc_fork(uint64_t *parent_kframe) {
         serial_puthex((uint32_t)(live_fs & 0xFFFFFFFF));
         serial_puts("\r\n");
         p->fs_base = live_fs ? live_fs : par->fs_base;
+        /* ~~ filho herda o estado XMM/SSE do pai no momento do fork ~~ */
+        for (int w = 0; w < 512; w++) p->fpu_state[w] = par->fpu_state[w];
     }
     uint64_t *sp = (uint64_t *)p->rsp0;
     sp -= 20;
@@ -874,6 +876,7 @@ int proc_clone_thread(uint64_t flags, uint64_t newsp,
 
     /* ~~ TLS: FS.base da thread~~ */
     p->fs_base = (flags & CLONE_SETTLS_) ? tls : par->fs_base;
+    for (int w = 0; w < 512; w++) p->fpu_state[w] = par->fpu_state[w];
 
     /* ~~ clear_tid: zera no exit pra acordar o joiner~~ */
     p->clear_tid = (flags & CLONE_CHILD_CLEARTID_) ? (volatile long *)ctid : 0;
