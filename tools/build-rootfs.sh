@@ -33,6 +33,13 @@ else
     echo "AVISO: build/dash ausente — rode tools/build-dash.sh" >&2
 fi
 
+# ~~ sleep usado pelo /etc/init (nanosleep real no kernel) ~~
+if [ -f "$BUILD/sleep" ]; then
+    install -m 755 "$BUILD/sleep" "$STAGE/bin/sleep"
+else
+    echo "AVISO: build/sleep ausente — rode tools/build-sleep.sh" >&2
+fi
+
 # ~~ binarios Mach-O da userland nativa (graphy etc.) ~~
 shopt -s nullglob
 for f in "$BUILD"/userland/*.macho; do

@@ -35,6 +35,7 @@ userland-bin:
 
 disk.img: userland-bin FORCE
 	bash tools/build-dash.sh
+	bash tools/build-sleep.sh
 	bash tools/build-rootfs.sh
 
 # userland: compila e instala a userland (dash + binarios + FHS)

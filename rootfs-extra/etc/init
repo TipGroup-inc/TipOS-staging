@@ -1,0 +1,18 @@
+#!/bin/sh
+# /etc/init — sequencia de inicializacao da userland TipOS.
+# Orquestrado pelo shell, NAO pelo kernel: o kernel apenas executa
+# `/bin/sh /etc/init` e volta ao prompt.
+set -e
+
+echo "[init] iniciando X11"
+
+# -logfile /dev/stdout manda o log do Xorg pra serial (diagnostico).
+/bin/XORG -nolock -config /etc/X11/xorg.conf -logfile /dev/stdout &
+sleep 4
+
+# O FVWM e o xterm sao static-pie: so precisam do socket X e das fontes.
+/bin/FVWM &
+sleep 1
+/bin/XTERM &
+
+echo "[init] Xorg, FVWM e Xterm lançados"

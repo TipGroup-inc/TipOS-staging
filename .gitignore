@@ -24,3 +24,4 @@ rootfs-extra/*
 !rootfs-extra/etc/
 rootfs-extra/etc/*
 !rootfs-extra/etc/boot.conf
+!rootfs-extra/etc/init
