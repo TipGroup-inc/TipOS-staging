@@ -567,7 +567,7 @@ uint64_t setup_linux_user_stack(pcb_t *pcb, uint64_t user_stack_top,
     *--sp = 0;      *--sp = 23;        /* AT_SECURE — "to suave, sem seccomp" */
     *--sp = 0x1000; *--sp = 6;         /* AT_PAGESZ — 4KB, padrao~ */
     *--sp = elf_base; *--sp = 7;       /* AT_BASE — base do PIE pro self-reloc~ */
-    *--sp = random_addr; *--sp = 15;   /* AT_RANDOM — "sorteia um numero ai!" */
+    *--sp = random_addr; *--sp = 25;   /* AT_RANDOM (25, nao AT_PLATFORM=15) */
 
     /* ~~ Ambiente: ponteiros + NULL terminador ~~
      * AGORA com variaveis de verdade! O musl procura o environ
