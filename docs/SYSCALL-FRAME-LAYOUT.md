@@ -450,3 +450,42 @@ A instrumentação foi revertida; kernel e ISO reconstruídos; árvore limpa.
 O diagnóstico continua no mesmo ponto: há uma escrita no qword `sp[15]`
 do PID 3 no primeiro escalonamento, mas não há via de debug funcional
 para capturar a instrução autora.
+
+## 18. Watchpoint externo via GDB do QEMU (2027-02-27)
+
+Instalei `dev-debug/gdb` (18.1) e tentei a via externa, sem depender do
+`#DB` interno:
+
+- hook temporário em `proc_clone_thread` imprimia
+  `[gdbwait] addr=0x01F79FD8 var=0x0014A248` e entrava em
+  `while (g_wait_gdb) hlt`;
+- QEMU iniciado com `-gdb tcp:127.0.0.1:5555`;
+- GDB conectou, viu `rip=0x106b51`, aplicou
+  `watch *(unsigned long*)0x01F79FD8` e avançou o RIP para `0x106b5b`
+  para sair do loop.
+
+Resultado: o `continue` em modo `-batch` retornou sem parar no
+watchpoint (`Cannot execute this command while the target is running`),
+a serial ficou em 2746 linhas sem `[gdbwait] continuo`, e o QEMU precisou
+ser morto. Ou seja, o watchpoint externo foi configurado, mas a sessão
+batch não conseguiu ficar esperando o evento; não há RIP capturado.
+
+O hook foi removido, kernel e ISO reconstruídos, árvore limpa.
+
+### Maneiras melhores para a próxima implementação
+
+1. **GDB interativo/por API, não `-batch`.** Manter a sessão aberta (PTY
+   ou script Python usando a API do GDB) e registrar um callback de stop
+   evento; o `continue` de batch não serve para esperar watchpoint.
+2. ** trapframe por PCB no modelo xv6 de verdade.** Em vez de reconstruir
+   o frame da pilha, guardar um struct de 20 qwords dentro do PCB;
+   syscall/IRQ escrevem nele, `context_switch` salva só callee-saved +
+   RSP de C. Isso elimina a classe de bug por construção.
+3. **Diagnóstico por eliminação de thread.** Fazer `clone()` com
+   `CLONE_SETTLS` falhar temporariamente e ver se o Xorg continua
+   single-threaded; se continuar, o crash deixa de depender do que
+   escreve `sp[15]`.
+4. **Instrumentação de escrita em C, não registro de debug.** Tornar
+   `pcb->kernel_rsp` e o frame opacos ao código comum e exigir uma única
+   função de atualização, com log. Hoje há escrita direta em vários
+   pontos, e foi isso que permitiu o valor `0x216` aparecer.
