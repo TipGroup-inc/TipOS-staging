@@ -26,7 +26,7 @@ overlay (não versionados) — ver `docs/rootfs-layout.md`.
 | Boot caía no FAT32 | `disk.img` era FAT32 | rootfs ext2 com `mke2fs -d` |
 | `/etc/boot.conf` não disparava | loop quebrava na 1ª linha ao trocar `\n` por `\0` | `fix(shell)` 11-11 |
 | Xorg nem abria o log | serial spam (`[x2s]`, `[dw]`) inundava a porta | removi prints do hot path |
-| `get_meta()` do mallocng faultava | `RunXkbComp` chamava `Popen()` e devolvia `FILE*` nulo para `XkbWriteXKBGeometry()` | patches binários aplicados de verdade — `tools/patch-xorg.py` |
+| `get_meta()` do mallocng faultava | `RunXkbComp` chamava `Popen()` e devolvia `FILE*` nulo para `XkbWriteXKBGeometry()` | patches binários aplicados de verdade — `tools/patch-xorg.rb` |
 | `Could not allocate event queue` | `vm_map_find()` com limite de 100 tentativas | `fix(vm)` 12-02 (1024) |
 | `#PF err=0x0E` em `__copy_tls()` | `EFER.NXE` desligado + `pte_set_prot()` escrevendo bit NX | `fix(kernel)` 12-14 |
 | TLS errado (`fs_base` com endereço de `ctid`) | `clone` lia `regs[7]`/`regs[5]` invertidos | `fix(kernel)` 12-11 |
@@ -51,7 +51,7 @@ overlay (não versionados) — ver `docs/rootfs-layout.md`.
 
 ## 4. Patches binários do Xorg (não pular)
 
-Documentados em `docs/XORG-XKB-CAÇADA.md`, aplicados por `tools/patch-xorg.py`
+Documentados em `docs/XORG-XKB-CAÇADA.md`, aplicados por `tools/patch-xorg.rb`
 sobre o `Xorg` recém-linkado:
 
 1. `FBDevPreInit`: `jne → jmp` após falha do módulo `shadow` (ou use
