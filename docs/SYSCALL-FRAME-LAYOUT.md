@@ -1,0 +1,126 @@
+# Layout do frame de retorno ao ring 3 (syscall / fork / clone / execve)
+
+## 1. Manual: o que a CPU exige
+
+O `IRETQ` (Intel SDM Vol. 3A, "IRET") consome cinco qwords na pilha, nesta
+ordem, de baixo para cima:
+
+```
+[RSP+0]  RIP
+[RSP+8]  CS
+[RSP+16] RFLAGS
+[RSP+24] RSP
+[RSP+32] SS
+```
+
+A instrução `SYSCALL` (Intel SDM Vol. 3A, "SYSCALL") **não** monta esse frame:
+ela salva apenas `RCX = user RIP` e `R11 = user RFLAGS`, e o RSP do usuário
+continua em `current_rsp0` até o `xchg` da entrada. O kernel precisa montar o
+frame de 5 qwords antes de executar `IRETQ`.
+
+## 2. Diagnóstico (antes da unificação)
+
+A saída da syscall montava o frame corretamente:
+
+```asm
+mov [rsp-40], rcx       ; RIP
+mov [rsp-32], 0x1B      ; CS
+mov [rsp-24], r11       ; RFLAGS
+mov [rsp-16], rsp       ; RSP
+mov [rsp-8],  0x23      ; SS
+iretq
+```
+
+Portanto a hipótese de "RIP e RFLAGS trocados no frame de saída" foi
+descartada. O padrão observado (`RIP=0x202`, que é RFLAGS, e
+`RCX=0x40260A38`, o RIP real) vinha do **resumo do `context_switch`**, que
+desempilha 15 registradores e executa `IRETQ` direto, lendo os cinco qwords
+seguintes.
+
+A instrumentação com PID mostrou os três produtores de frame em desacordo:
+
+| produtor | qwords após os 15 registradores |
+|---|---|
+| `setup_user_stack` (`process.c`) | 5 qwords: RIP, CS, RFLAGS, RSP, SS — correto |
+| `proc_fork` / `sys_clone` (`process.c`) | 5 qwords: RIP, CS, RFLAGS, RSP, SS — correto, mas lia RFLAGS de `parent_kframe[16]` (que na entrada de syscall era o slot de CS) |
+| entrada de syscall (`syscall_entry.asm`) | **2 qwords**: RIP e RFLAGS (stash) — incompatível com o `IRETQ` do resume |
+
+Evidência do frame inicial do filho do `fork` (dash):
+
+```
+[mkf] pid=2 [15]=0x00420848 [16]=0x1B [17]=0x246 [18]=0x00A1FBA0 [19]=0x23
+```
+
+E do thread criado por `clone` (PID 3, Xorg):
+
+```
+[mkc] pid=3 parent[15]=0x40261F90 [16]=0x1B [17]=0x216 [18]=0x01A2FC38
+      filho[15]=0x40261F90 [16]=0x1B [17]=0x216 [18]=0x76C22D78
+```
+
+Na segunda troca de contexto esse mesmo frame aparece com `RIP` e `RFLAGS`
+deslocados:
+
+```
+[dbg3] 1a vez: [15]=0x40261F90 [17]=0x0216
+[dbg3] 2a vez: [15]=0x00000216 [17]=0x10246
+```
+
+O valor `0x216` é exatamente o RFLAGS antigo migrando para o slot de RIP.
+
+## 3. Correção aplicada
+
+1. `OvsbMk/kernel/syscall_entry.asm`: a entrada passou a montar o frame
+   completo de 5 qwords imediatamente acima dos 15 registradores, no mesmo
+   layout de `fork`/`clone`/`setup_user_stack`. A saída não monta mais um
+   frame novo na pilha do usuário: apenas atualiza `current_rsp0` com o topo
+   do kernel e, no caso de `execve`, substitui RIP/RSP pelos valores novos.
+2. `OvsbMk/kernel/process.c`: `fork` e `clone` passaram a ler RFLAGS de
+   `parent_kframe[17]` e a gravar `pcb->user_rflags`.
+3. `OvsbMk/kernel/syscall.c`: o `execve` agora atualiza também
+   `pcb->user_rsp`, `pcb->user_rip` e `pcb->user_rflags`, além dos campos
+   `regs[15..19]` do frame salvo. Antes, o fix de `g_exec_return` alterava só
+   o frame vivo da saída da syscall; o frame guardado no PCB continuava com
+   RIP/RSP do dash.
+
+## 4. Verificação e estado real
+
+```
+PF=3  exec=1
+[execve] ok: /bin/XORG
+[open] /tmp/.X11-unix
+[fr] rip=0x00000216 cs=0x0000001B rsp=0x76C22D78
+```
+
+O `#PF` em `0x283A0` (auxv/RSP antigo) continua resolvido e o Xorg chega ao
+banner, inicializa extensões e abre `/tmp/.X11-unix`. O novo `#PF` em
+`CR2=0x216` **não** foi eliminado pela unificação dos frames.
+
+## 5. Causa ainda aberta (diagnóstico, sem correção aplicada)
+
+`context_switch_kern` (`OvsbMk/kernel/switch.asm`) salva o processo que
+bloqueou **dentro** da syscall com:
+
+```asm
+mov [rdi + KRNL_RSP], rsp
+```
+
+Nesse ponto `rsp` é o RSP do fluxo C do chamador (endereço de retorno), não o
+frame de 15 regs + 5 qwords montado na entrada. Quando esse processo volta a
+ser escalado como usuário, o caminho de resume dá `pop` nos 15 regs e `iretq`
+a partir desse RSP de C — o que explica o RIP sendo substituído pelo RFLAGS.
+A correção correta exige salvar o ponteiro do frame de syscall (ou reconstruir
+o frame a partir de `user_rsp/user_rip/user_rflags` do PCB) nesse caminho.
+
+Não houve visual confirmação de janela Xorg/FVWM/Xterm.
+
+## 6. Reprodução
+
+```sh
+cd ~/repo/TipOS-staging
+make -C OvsbMk clean && make kernel && make iso
+timeout 60 qemu-system-x86_64 -boot order=d -cdrom TipOS.iso -m 512M \
+  -no-reboot -drive file=disk.img,format=raw,index=0 \
+  -serial file:build/x11-frame.log -display none || true
+tr '\r' '\n' < build/x11-frame.log | grep -a 'PF@'
+```

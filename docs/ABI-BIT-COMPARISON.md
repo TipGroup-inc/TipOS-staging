@@ -115,3 +115,11 @@ extensões e dispositivos de entrada (`XINPUT: Adding extended input device`),
 abrindo `/tmp/.X11-unix`. Ainda resta um `#PF` novo em `CR2=0x202`,
 `err=0x15` (RSVD=1), com `RIP=0x202` e `RCX=0x40260A38`, após
 `[fs0x00000057 rip=0x402625CB]` — diagnóstico em aberto.
+
+## 7. Unificação dos frames (2027-02-25)
+
+A entrada de syscall agora monta os mesmos 5 qwords de `iretq` que
+`fork`/`clone`/`setup_user_stack` já montavam, e o `execve` atualiza
+`pcb->user_rsp/user_rip/user_rflags` além do frame vivo. O `#PF` em
+`0x283A0` permanece resolvido; o `#PF` em `0x216` permanece aberto.
+Diagnóstico completo e evidências em `docs/SYSCALL-FRAME-LAYOUT.md`.

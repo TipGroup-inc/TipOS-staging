@@ -438,25 +438,6 @@ void schedule(void) {
             return;
         }
     }
-    {
-        /* ~~ debug: frame do proximo processo antes do switch ~~ */
-        static int dbg_cs = 0;
-        if (dbg_cs < 4 && pcb_table[next_idx].pid >= 3) {
-            dbg_cs++;
-            uint64_t *fr = (uint64_t *)pcb_table[next_idx].kernel_rsp;
-            serial_puts("[cs] krsp=");
-            serial_puthex((uint32_t)pcb_table[next_idx].kernel_rsp);
-            serial_puts(" pml4=");
-            serial_puthex((uint32_t)pcb_table[next_idx].pml4);
-            serial_puts("\r\n[fr] rip=");
-            serial_puthex((uint32_t)fr[15]);
-            serial_puts(" cs=");
-            serial_puthex((uint32_t)fr[16]);
-            serial_puts(" rsp=");
-            serial_puthex((uint32_t)fr[18]);
-            serial_puts("\r\n");
-        }
-    }
     context_switch(&pcb_table[prev], &pcb_table[next_idx]);
 }
 
@@ -805,12 +786,13 @@ int proc_fork(uint64_t *parent_kframe) {
      * O kframe[1] (slot do rcx) foi sobrescrito com o arg4 pelo Zig~ */
     sp[15] = parent_kframe[15];     /* RIP de retorno (stash!) */
     sp[16] = 0x1B;                  /* CS ring3 */
-    sp[17] = parent_kframe[16];     /* RFLAGS de retorno (stash!) */
+    sp[17] = parent_kframe[17];     /* RFLAGS de retorno (frame!) */
     sp[18] = user_rsp_now;          /* RSP = user rsp do pai na syscall */
     sp[19] = 0x23;                  /* SS ring3 */
     p->kernel_rsp = (uint64_t)sp;
     p->user_rsp = user_rsp_now;
     p->user_rip = parent_kframe[15];
+    p->user_rflags = parent_kframe[17];
 
     {
         uint64_t *f = (uint64_t *)p->kernel_rsp;
@@ -918,12 +900,13 @@ int proc_clone_thread(uint64_t flags, uint64_t newsp,
     sp[14] = 0;                          /* RAX=0: filho "retorna" 0 */
     sp[15] = parent_kframe[15];          /* RIP de retorno (stash)   */
     sp[16] = 0x1B;                       /* CS ring3                 */
-    sp[17] = parent_kframe[16];          /* RFLAGS (stash)           */
+    sp[17] = parent_kframe[17];          /* RFLAGS (frame)           */
     sp[18] = newsp ? newsp : parent_kframe[18];
     sp[19] = 0x23;                       /* SS                       */
     p->kernel_rsp = (uint64_t)sp;
     p->user_rsp = sp[18];
     p->user_rip = sp[15];
+    p->user_rflags = sp[17];
 
     serial_puts("[clone] tid=");
     serial_puthex((uint32_t)p->pid);

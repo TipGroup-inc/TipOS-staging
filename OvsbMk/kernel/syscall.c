@@ -2167,6 +2167,17 @@ void syscall_handler(uint64_t *regs) {
         regs[17] = 0x202;
         regs[18] = newrsp;
         regs[19] = 0x23;
+        {
+            /* PCB tambem precisa refletir a nova imagem: o
+             * context_switch usa user_rsp/user_rip/user_rflags
+             * quando a syscall bloqueia e o processo volta. */
+            pcb_t *me_exec = process_current();
+            if (me_exec) {
+                me_exec->user_rsp = newrsp;
+                me_exec->user_rip = (uint64_t)entry;
+                me_exec->user_rflags = 0x202;
+            }
+        }
         g_exec_rip = (uint64_t)entry;
         g_exec_rsp = newrsp;
         g_exec_return = 1;
