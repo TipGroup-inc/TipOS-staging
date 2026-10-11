@@ -33,6 +33,7 @@ int g_vfs_backend = -1; /* 0=ext2 · 1=fat32 · -1=nada */
 
 /* ~~ serial direto (evita dependência do console aqui) ~~ */
 extern void serial_puts(const char *s);
+extern void serial_puthex(uint32_t v);
 
 int vfs_mount(void) {
     if (ext2new_mount() == 0) {
