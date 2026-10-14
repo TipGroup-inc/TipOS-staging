@@ -24,6 +24,7 @@ extern int ext2new_mount(void);
 extern int ext2new_read_file(const char *path, unsigned char *buffer, unsigned int size);
 extern int ext2new_stat(const char *path, unsigned int *size, bool *is_dir);
 extern int ext2new_read_at(const char *path, unsigned char *buffer, unsigned int size, unsigned int offset);
+extern int ext2new_readlink(const char *path, unsigned char *buffer, unsigned int size);
 extern void ext2new_sync(void);
 extern int ext2_create_file(const char *path);
 extern int ext2_write_at(const char *path, unsigned char *buffer,
@@ -137,6 +138,12 @@ int vfs_read_at(const char *abs, uint8_t *buf, uint32_t count, uint32_t offset) 
     if (g_vfs_backend == 0) return ext2new_read_at(abs, buf, count, offset);
     /* fat32 MVP: lê do início sempre (arquivos pequenos só~) */
     return fat32_read_file(abs, buf, count);
+}
+
+/* ~~ readlink: segue symlinks reais do ext2. FAT32 nao tem symlinks ~~ */
+int vfs_readlink(const char *abs, uint8_t *buf, uint32_t size) {
+    if (g_vfs_backend == 0) return ext2new_readlink(abs, buf, size);
+    return -1;
 }
 
 int vfs_stat_size_attr(const char *abs, uint32_t *size, uint8_t *attr) {

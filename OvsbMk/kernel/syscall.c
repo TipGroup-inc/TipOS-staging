@@ -314,7 +314,12 @@ static int do_readlink(const char *path, char *buf, size_t bufsiz) {
         tmp[n] = '\0';
         target = tmp;
     }
-    if (!target) return -1;
+    if (!target) {
+        /* ~~ symlinks reais do ext2 (/bin/sh -> dash, /lib/*.so, ...) ~~ */
+        int n = vfs_readlink(path, (uint8_t *)buf, (uint32_t)bufsiz);
+        if (n < 0) return -1;
+        return n;
+    }
     int i = 0;
     while (target[i] && i < (int)bufsiz - 1) { buf[i] = target[i]; i++; }
     buf[i] = '\0';
