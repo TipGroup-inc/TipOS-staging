@@ -494,6 +494,18 @@ static const char *fixpath(const char *path, char *buf, int buflen) {
         }
     }
 
+    /* ~~ FHS sem /usr: paths absolutos compilados /usr/... viram /... ~~ */
+    if (path[0] == '/' && path[1] == 'u' && path[2] == 's' && path[3] == 'r' &&
+        (path[4] == '/' || path[4] == '\0')) {
+        int src = 4;
+        int dst = 0;
+        buf[dst++] = '/';
+        while (path[src] == '/' && path[src + 1]) src++;
+        while (path[src] && dst < buflen - 1) buf[dst++] = path[src++];
+        buf[dst] = '\0';
+        return buf;
+    }
+
     int pl = sizeof(XPREFIX) - 1;
     int i = 0;
     while (XPREFIX[i] && path[i] == XPREFIX[i]) i++;
