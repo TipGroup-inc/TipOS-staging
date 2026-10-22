@@ -8,7 +8,7 @@ KERNEL_DIR := OvsbMk
 ISO        := TipOS.iso
 
 # Metas que sempre executam
-.PHONY: all kernel iso disk run run-curses run-test clean userland
+.PHONY: all kernel iso disk run run-curses run-test clean userland userland-bin test-symlinks test-elf-boot
 
 # all: kernel + ISO
 all: kernel iso
@@ -22,19 +22,27 @@ iso: kernel
 	cp $(KERNEL_DIR)/build/kernel.elf $(KERNEL_DIR)/iso/boot/kernel.elf
 	grub-mkrescue -o $(ISO) $(KERNEL_DIR)/iso 2>/dev/null || true
 
-# disk.img: cria disco FAT32 de 64MB
-disk.img:
-	dd if=/dev/zero of=$@ bs=1M count=64 2>/dev/null
-	/sbin/mkfs.fat -F 32 $@ > /dev/null 2>&1
-	mmd -i $@ ::/BIN ::/USR ::/APPS ::/LOCAL 2>/dev/null || true
+# disk.img: imagem ext2 com a FHS unificada (sem /usr) + dash estatico
+# O VFS do kernel prefere ext2; FAT32 so serve de fallback legado.
+.PHONY: userland-bin
+userland-bin:
+	$(MAKE) -C src/userland all
 
-# userland: compila apenas o userland local (graphy)
-# Os repos irmãos ../disp e ../term são opcionais
+disk.img: userland-bin
+	bash tools/build-dash.sh
+	bash tools/build-rootfs.sh
+
+# userland: compila e instala a userland (dash + binarios + FHS)
 userland: disk.img
-	$(MAKE) -C src/userland install
-	@echo "✅ Userland compilado!"
-	@echo "ℹ️ Repos irmãos (disp/term) são opcionais e não foram encontrados"
-	@echo "ℹ️ O graphy já está instalado no disk.img"
+	@echo "✅ Userland compilado (FHS sem /usr, /bin/sh -> dash)"
+
+# test-symlinks: valida o resolvedor ext2 contra imagens reais (host, sem QEMU)
+test-symlinks:
+	bash tools/test-symlinks.sh
+
+# test-elf-boot: QEMU headless — ELF musl estatico roda da rootfs ext2
+test-elf-boot:
+	bash tools/test-elf-boot.sh
 
 # run: QEMU com VGA std
 run: all disk.img

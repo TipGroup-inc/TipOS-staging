@@ -7,7 +7,6 @@ build/
 *.bin
 *.rlib
 *.rmeta
-*.a
 target/
 *.tmp
 *.bak
@@ -18,3 +17,7 @@ temp.*
 .DS_Store
 disk.img
 /iso/
+
+# artefatos de sistema vindos do pendrive ficam locais (PRs ate 20 arquivos)
+rootfs-extra/*
+!rootfs-extra/README.md
