@@ -118,8 +118,20 @@ Tabela completa no README.md ou em kernel/syscall.c.
 ```bash
 make run             # VGA + serial stdio
 make run-curses      # modo texto no terminal
-make run-test        # headless, log em /tmp/tipos-boot.log
+make run-test     # headless, log em /tmp/tipos-boot.log
+make test-symlinks # valida o resolvedor ext2 (host, sem QEMU: zig test -lc)
 ```
+
+## Userland FHS (sem /usr)
+- `disk.img` é imagem **ext2** (blocos de 1024 B) montada pelo VFS; FAT32 é só fallback.
+- Layout: `/bin` (dash em `/bin/sh`, Xorg, fvwm...), `/lib`, `/include`, `/etc`,
+  `/dev`, `/proc`, `/sys`, `/tmp/.X11-unix`, `/var`, `/home`, `/share` (xkb/fontes).
+- `tools/setup-musl.sh` prepara toolchain musl local em `~/.local/tipos-musl`;
+  `tools/build-dash.sh` compila o dash estático em `build/dash`;
+  `tools/build-rootfs.sh` monta a imagem. Artefatos do Xorg entram por
+  `rootfs-extra/` (ver `docs/rootfs-layout.md`).
+- Symlinks ext2 reais: `ext2_new.zig` segue alvos absolutos/relativos (inclui
+  `..` e cadeias, máx. 8 saltos); `readlink()` não segue o último componente.
 
 ## Comandos GIT ´´´ bom, ao menos isso espero que vcs saibam nee ´´´
 - Commits com `git commit -m "msg"` (sem assinatura GPG)
