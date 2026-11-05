@@ -31,6 +31,7 @@ extern void *elf64_load_at(unsigned char *data, unsigned int len, uint64_t pml4,
 static uint64_t dyn_interp_entry = 0;
 static int dyn_is_dynamic = 0;
 #include "serial.h"
+#include "pit.h"
 #include "../lib/gui/vesa.h"
 #include "../fs/fat32.h"
 #include <stdint.h>
@@ -550,15 +551,60 @@ static int strieq(const char *a, const char *b, int n) {
     return 1;
 }
 
+/* ~~ boot.conf ~ sequencia de init da userland lida da rootfs ~~
+ * Cada linha e um comando `exec` (com argumentos e '&' opcional).
+ * Linhas "@delay N" esperam N ms — usadas entre Xorg e os clientes X.
+ * Devolve 1 se executou algo, 0 se nao achou o arquivo~ */
+static int shell_boot_script(void) {
+    const char *path = "/etc/boot.conf";
+    uint32_t size = 0;
+    uint8_t attr = 0;
+    if (vfs_stat_size(path, &size, &attr) < 0 || size == 0 || size > 4096) return 0;
+
+    uint8_t *buf = kmalloc(size + 1);
+    if (!buf) return 0;
+    if (vfs_read_file(path, buf, size) < 0) { kfree(buf); return 0; }
+    buf[size] = '\0';
+
+    int ran = 0;
+    char *line = (char *)buf;
+    while (*line) {
+        char *end = line;
+        while (*end && *end != '\n') end++;
+        if (*end) *end = '\0';
+        while (*line == ' ' || *line == '\t' || *line == '\r') line++;
+        if (*line && *line != '#') {
+            int is_delay = 1;
+            const char *d = "@delay";
+            for (int i = 0; d[i]; i++) if (line[i] != d[i]) { is_delay = 0; break; }
+            if (is_delay) {
+                int ms = 0;
+                const char *q = line + 6;
+                while (*q == ' ') q++;
+                while (*q >= '0' && *q <= '9') { ms = ms * 10 + (*q - '0'); q++; }
+                if (ms > 0) sleep_ms((uint64_t)ms);
+            } else {
+                cmd_exec(line);
+                ran++;
+            }
+        }
+        if (!*end) break;
+        line = end + 1;
+    }
+    kfree(buf);
+    return ran;
+}
+
 /* ~~ Inicializando~~ torce pra não dar panic! */
 /* ~ essa demorou pra debugar, respeita ~ */
 void shell_init(void) {
     cmd_pos = 0;
     console_write("OvsbMkM Kernel Console\n");
-    /* First test Linux ELF compatibility */
-    cmd_exec("/bin/HELLO");
-    /* Then try the terminal test (threads/sinais) */
-    cmd_exec("/bin/TTEST");
+    /* ~~ boot.conf manda na userland; fallback era o par HELLO/TTEST ~~ */
+    if (!shell_boot_script()) {
+        cmd_exec("/bin/HELLO");
+        cmd_exec("/bin/TTEST");
+    }
     /* ~~ cwd fake sob ext2 — os paths de exec são absolutos~~ */
     /* TIPOS-TEST: DISP desligado pra liberar o framebuffer pro Xorg.
      * Reverter antes de mergear: cmd_exec("DISP"); */
