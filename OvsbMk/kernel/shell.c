@@ -560,10 +560,13 @@ static int shell_boot_script(void) {
     uint32_t size = 0;
     uint8_t attr = 0;
     if (vfs_stat_size(path, &size, &attr) < 0 || size == 0 || size > 4096) return 0;
+    serial_puts("[boot] conf size="); serial_puthex(size); serial_puts("\r\n");
 
     uint8_t *buf = kmalloc(size + 1);
     if (!buf) return 0;
-    if (vfs_read_file(path, buf, size) < 0) { kfree(buf); return 0; }
+    int got = vfs_read_file(path, buf, size);
+    serial_puts("[boot] read="); serial_puthex((uint32_t)got); serial_puts("\r\n");
+    if (got <= 0) { kfree(buf); return 0; }
     buf[size] = '\0';
 
     int ran = 0;
@@ -571,7 +574,8 @@ static int shell_boot_script(void) {
     while (*line) {
         char *end = line;
         while (*end && *end != '\n') end++;
-        if (*end) *end = '\0';
+        int more = (*end != '\0');
+        if (more) *end = '\0';
         while (*line == ' ' || *line == '\t' || *line == '\r') line++;
         if (*line && *line != '#') {
             int is_delay = 1;
@@ -588,7 +592,7 @@ static int shell_boot_script(void) {
                 ran++;
             }
         }
-        if (!*end) break;
+        if (!more) break;
         line = end + 1;
     }
     kfree(buf);
