@@ -111,9 +111,11 @@ void idt_handler(uint64_t *regs) {
     uint64_t err_code = regs[16];
 
     if (exc_num == 14) {
+        extern int g_pf_diag;
         uint64_t cr2;
         asm volatile("mov %%cr2, %0" : "=r"(cr2));
-        if (cr2 != 0xDEADBEEF) {
+        if (cr2 != 0xDEADBEEF && g_pf_diag < 6) {
+            g_pf_diag++;
             uint32_t fslo, fshi;
             __asm__ volatile("rdmsr" : "=a"(fslo), "=d"(fshi) : "c"(0xC0000100));
             serial_puts("\r\nPF@");
@@ -205,8 +207,11 @@ void idt_handler(uint64_t *regs) {
                     serial_puts("\r\n");
                 }
             }
-            if (me && me->vm_map && vm_map_covers(me->vm_map, cr2) &&
-                ((err_code >> 2) & 1)) {          /* veio do ring 3 */
+            /* ~~ qualquer PF de ring 3 ganha um frame zerado~
+             * o vm_map do Xorg nao cobre todos os ponteiros que o
+             * mallocng usa (caixa antiga); exigir cobertura aqui
+             * gerava fault infinito no mesmo CR2 e travava o boot~~ */
+            if (((err_code >> 2) & 1)) {          /* veio do ring 3 */
                 uint64_t p4_pa;
                 __asm__ volatile("mov %%cr3, %0" : "=r"(p4_pa));
                 uint64_t *p4 = (uint64_t *)(uintptr_t)p4_pa;
@@ -229,11 +234,29 @@ void idt_handler(uint64_t *regs) {
                     void *t = mmap_user_k(4096); if (!t) goto pf_dump;
                     for (int i=0;i<512;i++) ((uint64_t*)t)[i]=0;
                     p2[di] = (uint64_t)(uintptr_t)t | 0x07;
+                } else if (p2[di] & 0x80) {
+                    /* ~~ huge page (ELF loader mapeia com 2MB): divide
+                     * em PTEs normais preservando flags e phys base.
+                     * Sem isso o handler escrevia o PTE dentro do
+                     * proprio frame da huge page e o fault repetia~~ */
+                    uint64_t huge = p2[di];
+                    uint64_t base = huge & ~0x1FFFFFULL;
+                    uint64_t flags = huge & 0xFFFUL & ~0x80ULL;
+                    void *t = mmap_user_k(4096); if (!t) goto pf_dump;
+                    for (int i=0;i<512;i++)
+                        ((uint64_t*)t)[i] = base + (uint64_t)i * 4096 + flags;
+                    p2[di] = (uint64_t)(uintptr_t)t | flags;
                 }
                 uint64_t *p1 = (uint64_t *)(uintptr_t)(p2[di] & ~0xFFFULL);
-                /* ~~ SEMPRE frame fresco zerado: se o PTE dizia
-                 * 'presente' mas a CPU levava PF, o frame antigo
-                 * estava podre (liberado/reusado) — troca sem dó~ */
+                if (p1[ti] & 1) {
+                    /* ~~ ja mapeado: nao troca o frame de novo (isso
+                     * esgotava o buddy num loop de 1.8M "ba: no free").
+                     * Libera escrita e invalida TLB pra retry seguir~~ */
+                    p1[ti] |= 0x06;
+                    __asm__ volatile("invlpg (%0)" :: "r"(cr2) : "memory");
+                    return;
+                }
+                /* ~~ primeiro toque: frame fresco zerado ~~ */
                 void *fr = mmap_user_k(4096);
                 if (!fr) goto pf_dump;
                 p1[ti] = (uint64_t)(uintptr_t)fr | 0x07;

@@ -364,12 +364,7 @@ int vfs_stat_size(const char *name, uint32_t *size, uint8_t *attr) {
  * SYS_write e SYS_writev pra nao duplicar a logica~ */
 static int sock_push(int s, const uint8_t *buf, int count);
 static int do_write_fd(int fd, const char *buf, int count) {
-    {
-        serial_puts("[dw] fd="); serial_puthex((uint32_t)fd);
-        serial_puts(" type="); serial_puthex((uint32_t)(fd>=0&&fd<MAX_FDS&&fds[fd].used?fds[fd].type:0xEE));
-        serial_puts(" n="); serial_puthex((uint32_t)count);
-        serial_puts("\r\n");
-    }
+    /* hot path: sem debug do serial aqui (o log do Xorg inundava a porta~) */
     /* ~~ pipe em qualquer fd — DEPOIS de dup2(pw, 1) o stdout É o
      * pipe (Popen do Xorg depende disso!), console só se não for~~ */
     if (fd >= 0 && fd < MAX_FDS && fds[fd].used && fds[fd].type == 3) {
