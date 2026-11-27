@@ -63,6 +63,9 @@ typedef struct pcb {
                                   thread (processo de verdade)~~ */
     volatile long *clear_tid; /* ~~ CLONE_CHILD_CLEARTID: zera + acorda o
                                   joiner no exit da thread~~ */
+    /* ~~ estado FPU/SSE por processo: a musl usa SSE2 no memcpy/memset
+     * do mallocng; sem fxsave/fxrstor um yield no meio corrompe o heap~~ */
+    uint8_t fpu_state[512] __attribute__((aligned(16)));
 } pcb_t;
 
 extern pcb_t pcb_table[MAX_PROC];

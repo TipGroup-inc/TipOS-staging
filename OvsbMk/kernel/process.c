@@ -65,6 +65,10 @@ void process_init(void) {
         pcb_table[i].th_parent_pid = -1;
         pcb_table[i].clear_tid = 0;
         pcb_table[i].state = PROC_EMPTY;
+        /* MXCSR padrao (excecoes SSE mascaradas) no area FXSAVE.
+         * Sem isso um fxrstor de estado zerado liga #XM no primeiro
+         * memcpy SSE2 da musl e corrompe o mallocng~ */
+        *(uint32_t *)(pcb_table[i].fpu_state + 24) = 0x1F80;
     }
     pcb_count = 0;
     current_pid = 0;
