@@ -1,7 +1,7 @@
 #!/bin/bash
 # Instala as fontes core do Xorg no overlay da rootfs.
 # O Xorg tem no binario: ${prefix}/share/fonts/X11/{misc,TTF,OTF,Type1,100dpi,75dpi}
-# e /home/vinberkuko/tipos-musl/prefix/share/fonts/X11/encodings/encodings.dir.
+# e ${prefix}/share/fonts/X11/encodings/encodings.dir.
 # O fixpath() do kernel transforma isso em /share/fonts/X11/... .
 set -euo pipefail
 
