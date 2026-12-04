@@ -8,7 +8,7 @@ ENTRY(_start)
 
 SECTIONS
 {
-    . = 0x08000000;
+    . = 1M;
     
     .multiboot : {
         KEEP(*(.multiboot))
@@ -31,11 +31,8 @@ SECTIONS
     }
     
     .bss : {
-        __bss_start = .;
         *(.bss)
-        *(.bss.*)
         *(COMMON)
-        __bss_end = .;
     }
 }
 

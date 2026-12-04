@@ -21,6 +21,8 @@ const PTRS_PER_BLOCK: u32 = 256; // 1024 / 4
 const S_IFMT: u16 = 0xF000;
 const S_IFDIR: u16 = 0x4000;
 const S_IFREG: u16 = 0x8000;
+const S_IFLNK: u16 = 0xA000;
+const FT_LNK: u8 = 2; // ext2 dirent file_type de symlink
 
 const BLOCK_SIZE: u32 = 1024;
 const CACHE_SLOTS: usize = 64;
@@ -98,6 +100,7 @@ pub const Inode = extern struct {
 
     pub inline fn isDir(self: *const Inode) bool { return self.mode & S_IFMT == S_IFDIR; }
     pub inline fn isReg(self: *const Inode) bool { return self.mode & S_IFMT == S_IFREG; }
+    pub inline fn isLink(self: *const Inode) bool { return self.mode & S_IFMT == S_IFLNK; }
     pub inline fn fileSize(self: *const Inode) u32 { return self.size_lo; }
 };
 
@@ -108,14 +111,6 @@ const DirEntry = extern struct {
     file_type: u8,
 
     inline fn minSize() u32 { return 8; }
-};
-
-const VfsDirent = extern struct {
-    ino: u64,
-    next_cookie: u64,
-    file_type: u8,
-    name_len: u16,
-    name: [256]u8,
 };
 
 // ===== Block cache =====
@@ -340,14 +335,136 @@ fn setPtr(blk: u32, idx: u32) ?u32 {
 
 // ===== Path resolution =====
 
-fn resolve(path: []const u8) !u32 {
-    if (path.len == 0 or path[0] != '/') return error.InvalidPath;
-    var ino: u32 = ROOT_INO;
-    var tok = std.mem.tokenizeScalar(u8, path, '/');
-    while (tok.next()) |comp| {
-        ino = try lookup(ino, comp);
+const MAX_SYMLINKS: usize = 8;
+const PATH_BUF: usize = 512;
+
+// ~~ le o alvo de um symlink inode ~ fast symlink guarda o alvo nos
+// 60 bytes do i_block (i_blocks == 0); slow symlink usa blocos de dados~
+fn readLinkInto(inode: *const Inode, out: []u8) ![]const u8 {
+    if (!inode.isLink()) return error.NotASymlink;
+    const len: usize = @min(inode.fileSize(), out.len);
+
+    if (inode.blocks_lo == 0) {
+        var bytes: [60]u8 = undefined;
+        for (0..15) |i| {
+            const w = inode.block[i];
+            bytes[i * 4 + 0] = @truncate(w);
+            bytes[i * 4 + 1] = @truncate(w >> 8);
+            bytes[i * 4 + 2] = @truncate(w >> 16);
+            bytes[i * 4 + 3] = @truncate(w >> 24);
+        }
+        @memcpy(out[0..len], bytes[0..len]);
+        return out[0..len];
     }
-    return ino;
+
+    var done: usize = 0;
+    while (done < len) {
+        const logical: u32 = @intCast(done / BLOCK_SIZE);
+        const phys = bmapRead(inode, logical) orelse return error.IO;
+        const blk = cacheGet(phys);
+        const in_off: usize = done % BLOCK_SIZE;
+        const chunk = @min(BLOCK_SIZE - in_off, len - done);
+        @memcpy(out[done..done + chunk], blk[in_off .. in_off + chunk]);
+        done += chunk;
+    }
+    return out[0..len];
+}
+
+fn appendPath(dst: []u8, at: *usize, s: []const u8) void {
+    for (s) |c| {
+        if (at.* >= dst.len) break;
+        dst[at.*] = c;
+        at.* += 1;
+    }
+}
+
+// ~~ normaliza '.' e '..' lexicalmente num path absoluto ~~
+fn normalizePath(src: []const u8, dst: []u8) usize {
+    var comps: [32][]const u8 = undefined;
+    var n: usize = 0;
+    var tok = std.mem.tokenizeScalar(u8, src, '/');
+    while (tok.next()) |c| {
+        if (std.mem.eql(u8, c, ".")) continue;
+        if (std.mem.eql(u8, c, "..")) {
+            if (n > 0) n -= 1;
+            continue;
+        }
+        if (n < comps.len) { comps[n] = c; n += 1; }
+    }
+    var at: usize = 0;
+    appendPath(dst, &at, "/");
+    for (comps[0..n]) |c| {
+        if (at > 0 and dst[at - 1] != '/') appendPath(dst, &at, "/");
+        appendPath(dst, &at, c);
+    }
+    return at;
+}
+
+// ~~ resolve com follow de symlinks ~ componente a componente, com
+// limite MAX_SYMLINKS. Alvos relativos partem do diretorio pai do link.~~
+fn resolve(path: []const u8) !u32 {
+    return resolveEx(path, true);
+}
+
+// ~~ follow_last=false devolve o inode do proprio link (para readlink) ~~
+fn resolveEx(path: []const u8, follow_last: bool) !u32 {
+    if (path.len == 0 or path[0] != '/') return error.InvalidPath;
+
+    var pending: [PATH_BUF]u8 = undefined;
+    var raw: [PATH_BUF]u8 = undefined;
+    var plen: usize = @min(path.len, pending.len);
+    @memcpy(pending[0..plen], path[0..plen]);
+
+    var hops: usize = 0;
+    while (true) {
+        var ino: u32 = ROOT_INO;
+        var prefix: [PATH_BUF]u8 = undefined;
+        var prelen: usize = 0;
+        appendPath(&prefix, &prelen, "/");
+        var redirected = false;
+
+        var p: usize = 0;
+        while (p < plen) {
+            while (p < plen and pending[p] == '/') p += 1;
+            if (p >= plen) break;
+            const start = p;
+            while (p < plen and pending[p] != '/') p += 1;
+            const comp = pending[start..p];
+
+            ino = try lookup(ino, comp);
+            const inode = readIno(ino);
+            if (inode.isLink()) {
+                var q = p;
+                while (q < plen and pending[q] == '/') q += 1;
+                if (!follow_last and q >= plen) return ino; // ultimo componente: nao segue
+                hops += 1;
+                if (hops > MAX_SYMLINKS) return error.Loop;
+
+                var tgtbuf: [256]u8 = undefined;
+                const target = try readLinkInto(&inode, &tgtbuf);
+
+                var rlen: usize = 0;
+                if (target.len == 0) {
+                    appendPath(&raw, &rlen, "/");
+                } else if (target[0] != '/') {
+                    appendPath(&raw, &rlen, prefix[0..prelen]);
+                    if (rlen == 0 or raw[rlen - 1] != '/') appendPath(&raw, &rlen, "/");
+                }
+                appendPath(&raw, &rlen, target);
+                if (p < plen) {
+                    if (rlen == 0 or raw[rlen - 1] != '/') appendPath(&raw, &rlen, "/");
+                    appendPath(&raw, &rlen, pending[p..plen]);
+                }
+                plen = normalizePath(raw[0..rlen], &pending);
+                redirected = true;
+                break;
+            }
+
+            if (prelen == 0 or prefix[prelen - 1] != '/') appendPath(&prefix, &prelen, "/");
+            appendPath(&prefix, &prelen, comp);
+        }
+        if (!redirected) return ino;
+    }
 }
 
 fn lookup(dir_ino: u32, name: []const u8) !u32 {
@@ -423,7 +540,7 @@ pub fn readFile(path: []const u8, buf: []u8) !usize {
     return to_read;
 }
 
-pub fn readFileAt(path: []const u8, buf: []u8, offset: u64) !usize {
+pub fn readFileAt(path: []const u8, buf: []u8, offset: u32) !usize {
     const ino = try resolve(path);
     const inode = readIno(ino);
     if (!inode.isReg()) return error.NotAFile;
@@ -457,49 +574,15 @@ pub fn statPath(path: []const u8) !struct { size: u32, is_dir: bool } {
     return .{ .size = inode.fileSize(), .is_dir = inode.isDir() };
 }
 
-fn linuxDirentType(file_type: u8) u8 {
-    return switch (file_type) {
-        1 => 8,
-        2 => 4,
-        7 => 10,
-        else => 0,
-    };
+// ~~ readlink: nao segue o ultimo componente ~~
+pub fn readLink(path: []const u8, buf: []u8) !usize {
+    const ino = try resolveEx(path, false);
+    const inode = readIno(ino);
+    const target = try readLinkInto(&inode, buf);
+    return target.len;
 }
 
-fn readdirPath(path: []const u8, cookie: u64, entries: []VfsDirent) !usize {
-    const dir_ino = try resolve(path);
-    const dir_inode = readIno(dir_ino);
-    if (!dir_inode.isDir()) return error.NotADir;
-
-    var off: u32 = @intCast(@min(cookie, @as(u64, dir_inode.fileSize())));
-    var count: usize = 0;
-    while (off < dir_inode.fileSize() and count < entries.len) {
-        const logical: u32 = @intCast(off / BLOCK_SIZE);
-        const in_off: usize = @intCast(off % BLOCK_SIZE);
-        const phys = bmapRead(&dir_inode, logical) orelse return error.Io;
-        const block = cacheGet(phys);
-        const de: *const DirEntry = @ptrCast(@alignCast(block[in_off..].ptr));
-        if (de.rec_len < 8 or de.rec_len > BLOCK_SIZE - in_off)
-            return error.Io;
-        const next = off + de.rec_len;
-        if (de.inode != 0 and de.name_len != 0 and de.name_len <= 255) {
-            const out = &entries[count];
-            const copy_len: usize = @min(@as(usize, de.name_len), out.name.len - 1);
-            const name_start = in_off + 8;
-            @memcpy(out.name[0..copy_len], block[name_start..name_start + copy_len]);
-            out.name[copy_len] = 0;
-            out.name_len = @intCast(copy_len);
-            out.ino = de.inode;
-            out.next_cookie = next;
-            out.file_type = linuxDirentType(de.file_type);
-            count += 1;
-        }
-        off = next;
-    }
-    return count;
-}
-
-pub fn writeFile(path: []const u8, data: []const u8, offset: u64) !usize {
+pub fn writeFile(path: []const u8, data: []const u8, offset: u32) !usize {
     const ino = try resolveOrCreateFile(path);
     var inode = readIno(ino);
     const end = offset + data.len;
@@ -682,23 +765,22 @@ export fn ext2new_stat(path: [*:0]const u8, out_size: *u32, out_is_dir: *bool) i
     return 0;
 }
 
-export fn ext2new_readdir(path: [*:0]const u8, cookie: u64,
-                          entries: [*]VfsDirent, capacity: u32) i32 {
-    if (!fs_ready or capacity == 0) return ERR_NOTMOUNTED;
-    const result = readdirPath(path[0..std.mem.len(path)], cookie,
-                               entries[0..capacity]) catch |err| {
+export fn ext2new_readlink(path: [*:0]const u8, buf: [*]u8, bufsiz: u32) i32 {
+    if (!fs_ready) return ERR_NOTMOUNTED;
+    if (bufsiz == 0) return ERR_IO;
+    const n = readLink(path[0..std.mem.len(path)], buf[0..bufsiz]) catch |err| {
         return switch (err) {
             error.NotFound => ERR_NOTFOUND,
-            error.NotADir => -20,
+            error.NotASymlink => -22, // EINVAL
+            error.Loop => -40,       // ELOOP
             else => ERR_IO,
         };
     };
-    return @intCast(result);
+    return @intCast(n);
 }
 
-export fn ext2new_read_at(path: [*:0]const u8, buf: [*]u8, size: u32, offset: u64) i32 {
+export fn ext2new_read_at(path: [*:0]const u8, buf: [*]u8, size: u32, offset: u32) i32 {
     if (!fs_ready) return ERR_NOTMOUNTED;
-    if (offset > 0xFFFF_FFFF) return ERR_IO;
     const r = readFileAt(path[0..std.mem.len(path)], buf[0..size], offset) catch {
         serial_puts("[E2RD] fail path=");
         serial_puts(path);
@@ -708,10 +790,8 @@ export fn ext2new_read_at(path: [*:0]const u8, buf: [*]u8, size: u32, offset: u6
     return @intCast(r);
 }
 
-export fn ext2new_write_file(path: [*:0]const u8, data: [*]const u8, size: u32, offset: u64) i32 {
+export fn ext2new_write_file(path: [*:0]const u8, data: [*]const u8, size: u32, offset: u32) i32 {
     if (!fs_ready) return ERR_NOTMOUNTED;
-    if (offset > 0xFFFF_FFFF or @as(u64, size) > 0xFFFF_FFFF - offset)
-        return ERR_IO;
     const r = writeFile(path[0..std.mem.len(path)], data[0..size], offset) catch |err| {
         return switch (err) {
             error.NoSpace => ERR_NOSPACE,

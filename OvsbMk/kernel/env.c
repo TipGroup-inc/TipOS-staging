@@ -53,10 +53,10 @@ void env_set(const char *name, const char *val) {
 /* ~~ Inicializando~~ torce pra não dar panic! */
 /* ~ essa demorou pra debugar, respeita ~ */
 void env_init(void) {
-    env_set("PATH", "/BIN:/USR/BIN:/LOCAL/BIN");
-    env_set("HOME", "/");
+    env_set("PATH", "/bin");            /* FHS unificado: sem /usr, tudo em /bin */
+    env_set("HOME", "/home/user");
     env_set("EDITOR", "edit");
-    env_set("SHELL", "Mk");
+    env_set("SHELL", "/bin/sh");
     env_set("PS1", "[\\w]\\$ ");
 }
 
