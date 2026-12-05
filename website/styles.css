@@ -163,6 +163,9 @@ ul {
   margin: 0 auto;
   padding: 80px 24px;
   border-top: 1px solid #e5e5e7;
+  /* Âncoras (#docs, #credits) param com folga abaixo do header fixo,
+     sem grudar no topo — no mobile o salto caía colado no menu. */
+  scroll-margin-top: 72px;
 }
 
 .section h2 {
@@ -191,6 +194,22 @@ ul {
 }
 
 /* ---------- Créditos ---------- */
+/* Seção propositalmente discreta: título menor e cinza, cartão
+   sem destaque — os créditos ficam em segundo plano. */
+
+#credits h2 {
+  font-size: 28px;
+  font-weight: 600;
+  color: #6e6e73;
+}
+
+#credits h3 {
+  font-size: 17px;
+}
+
+#credits h4 {
+  font-size: 13px;
+}
 
 .credits-grid {
   display: grid;
@@ -199,14 +218,16 @@ ul {
 }
 
 .credits-card {
-  background: #f5f5f7;
+  background: transparent;
+  border: 1px solid #e5e5e7;
   border-radius: 18px;
-  padding: 32px;
+  padding: 24px 28px;
 }
 
 .credits-card ul li {
-  font-size: 17px;
-  padding: 4px 0;
+  font-size: 15px;
+  color: #6e6e73;
+  padding: 3px 0;
 }
 
 /* ---------- Footer ---------- */
@@ -230,7 +251,7 @@ ul {
 
 @media (max-width: 640px) {
   .hero {
-    padding: 80px 20px 64px;
+    padding: 96px 20px 72px;
   }
 
   .hero h1 {
@@ -242,11 +263,16 @@ ul {
   }
 
   .section {
-    padding: 56px 20px;
+    padding: 64px 20px;
+    scroll-margin-top: 64px;
   }
 
   .section h2 {
     font-size: 30px;
+  }
+
+  #credits h2 {
+    font-size: 24px;
   }
 
   .nav-links {
