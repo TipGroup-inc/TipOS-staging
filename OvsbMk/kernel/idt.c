@@ -251,8 +251,9 @@ void idt_handler(uint64_t *regs) {
                 if (p1[ti] & 1) {
                     /* ~~ ja mapeado: nao troca o frame de novo (isso
                      * esgotava o buddy num loop de 1.8M "ba: no free").
-                     * Libera escrita e invalida TLB pra retry seguir~~ */
-                    p1[ti] |= 0x06;
+                     * Normaliza os bits: lixo alto no PTE gera #PF com
+                     * RSVD=1 mesmo com o frame valido nos 32 bits baixos~~ */
+                    p1[ti] = (p1[ti] & 0x00007FFFFFFFF000ULL) | 0x07;
                     __asm__ volatile("invlpg (%0)" :: "r"(cr2) : "memory");
                     return;
                 }
