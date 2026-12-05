@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="TipOS — sistema operacional experimental. Baixe a versão mais recente.">
+  <title>TipOS</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+  <!-- ============================================================
+       NAVEGAÇÃO
+       Links por âncora: #main, #docs, #credits.
+       Para adicionar uma nova aba: crie a <section> com um id
+       e adicione o link aqui no <nav>.
+       ============================================================ -->
+  <header class="site-header">
+    <nav class="nav">
+      <a class="logo" href="#main">TipOS</a>
+      <ul class="nav-links">
+        <li><a href="#main">Início</a></li>
+        <li><a href="#docs">Documentação</a></li>
+        <li><a href="#credits">Créditos</a></li>
+        <li><a href="https://github.com/TipGroup-inc/TipOS-staging" target="_blank" rel="noopener">GitHub</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main>
+
+    <!-- ============================================================
+         MAIN — página inicial / download
+         O botão de download aponta para /releases/latest, que
+         sempre resolve para a release taggeada mais recente.
+         ============================================================ -->
+    <section id="main" class="hero">
+      <h1>TipOS</h1>
+      <p class="tagline">Um sistema operacional experimental, feito do zero.</p>
+
+      <div class="actions">
+        <!--
+          Download da última release (ISO).
+          A release mais recente no momento da criação do site é a
+          v0.7.6.0, que não tem asset ISO anexado — o link abaixo
+          leva à página da release, onde o download está disponível.
+          Se um asset ISO passar a ser anexado, troque o href pelo
+          link direto do asset, ex.:
+          https://github.com/TipGroup-inc/TipOS-staging/releases/download/v0.7.6.0/tipos.iso
+        -->
+        <a class="btn btn-primary" href="https://github.com/TipGroup-inc/TipOS-staging/releases/latest">Baixar a ISO</a>
+        <a class="btn btn-secondary" href="https://github.com/TipGroup-inc/TipOS-staging" target="_blank" rel="noopener">Ver no GitHub</a>
+      </div>
+
+      <p class="version-note">Última release: v0.7.6.0</p>
+    </section>
+
+    <!-- ============================================================
+         DOCUMENTAÇÃO — placeholder
+         EXPANSÃO: insira o conteúdo da documentação aqui dentro,
+         seguindo o padrão das outras seções (h2 + parágrafos).
+         Sugestão de estrutura futura: guias de instalação,
+         requisitos, como compilar e perguntas frequentes.
+         ============================================================ -->
+    <section id="docs" class="section">
+      <h2>Documentação</h2>
+      <p class="placeholder">Em breve.</p>
+      <!--
+        CONTEÚDO FUTURO: guias, tutoriais e referências entram aqui.
+        Exemplo:
+        <h3>Instalação</h3>
+        <p>...</p>
+      -->
+    </section>
+
+    <!-- ============================================================
+         CRÉDITOS
+         ============================================================ -->
+    <section id="credits" class="section">
+      <h2>Créditos</h2>
+
+      <div class="credits-grid">
+        <div class="credits-card">
+          <h3>Equipe</h3>
+          <h4>Devs</h4>
+          <ul>
+            <li>haruna</li>
+            <li>vinberkuko</li>
+            <li>Téovisca</li>
+            <li>Cantão</li>
+          </ul>
+          <h4>Website creator</h4>
+          <ul>
+            <li>haruna</li>
+            <li>RF</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ============================================================
+       FOOTER — link fixo para o repositório
+       ============================================================ -->
+  <footer class="site-footer">
+    <p>TipOS é um projeto de código aberto.</p>
+    <a class="footer-repo" href="https://github.com/TipGroup-inc/TipOS-staging" target="_blank" rel="noopener">github.com/TipGroup-inc/TipOS-staging</a>
+  </footer>
+
+</body>
+</html>
