@@ -58,9 +58,9 @@ qemu-system-x86_64 -cdrom TipOS.iso -drive file=disk.img,format=raw,index=0 -m 5
 
 > **Kernel Rust (OvsbK):** `make kernel` compila `OvsbK/` com cargo no
 > target `x86_64-unknown-none`. O initramfs do kernel vem de
-> `OVSB_OS_ROOT` (userland do OvsbOs); sem ele o build usa o modo stub,
-> o kernel boota até a Fase 5 e avisa `shell ELF: FALHA` — o `/bin/shell`
-> Linux/musl ainda não existe no TipOS, baka~ >_<
+> `OVSB_OS_ROOT`; o Makefile procura sozinho o repo irmão `../OvsbOs`
+> (userland, fontes e X11). Sem ele o build usa o modo stub, o kernel
+> boota até a Fase 5 e avisa `shell ELF: FALHA`, baka~ >_<
 
 ## Shell (MkM>)
 

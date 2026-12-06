@@ -9,6 +9,11 @@ KERNEL_DIR := OvsbK
 LEGACY_KERNEL_DIR := OvsbMk
 ISO        := TipOS.iso
 
+# Userland do kernel Rust: o OvsbK embute o initramfs via OVSB_OS_ROOT.
+# Procura o repo irmão OvsbOs; se não achar, cai no modo stub (sem shell).
+OVSB_OS_ROOT ?= $(wildcard $(CURDIR)/../OvsbOs)
+KERNEL_ENV   := $(if $(OVSB_OS_ROOT),OVSB_OS_ROOT=$(OVSB_OS_ROOT),)
+
 # Metas que sempre executam
 .PHONY: all kernel iso disk run run-curses run-test clean userland userland-bin test-symlinks test-elf-boot FORCE
 
@@ -21,8 +26,9 @@ FORCE:
 all: kernel iso
 
 # kernel: compila o kernel Rust do OvsbK ~ cargo build, kyun!
+# Passa OVSB_OS_ROOT pro build.rs embutir o userland do OvsbOs, hihi~
 kernel:
-	$(MAKE) -C $(KERNEL_DIR)
+	$(KERNEL_ENV) $(MAKE) -C $(KERNEL_DIR)
 
 # iso: gera ISO bootável com o kernel.elf do OvsbK
 # (o diretório iso/ do OvsbK já tem o grub.cfg fofinho, hihi~)
