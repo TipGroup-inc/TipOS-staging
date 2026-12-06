@@ -21,3 +21,7 @@ disk.img
 # artefatos de sistema vindos do pendrive ficam locais (PRs ate 20 arquivos)
 rootfs-extra/*
 !rootfs-extra/README.md
+!rootfs-extra/etc/
+rootfs-extra/etc/*
+!rootfs-extra/etc/boot.conf
+!rootfs-extra/etc/init

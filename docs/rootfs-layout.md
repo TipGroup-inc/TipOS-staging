@@ -26,7 +26,7 @@ rootfs-extra/
 
 O layout final não tem `/usr`: o `fixpath()` do kernel reescreve
 `/usr/share/...` → `/share/...` e o prefixo absoluto do build do Xorg
-(`/home/vinberkuko/tipos-musl/prefix/...`) → `/...`.
+(`<prefix>/...`) → `/...`.
 
 Symlinks são reais (ext2 `S_IFLNK`): o driver `ext2_new.zig` segue alvos
 absolutos e relativos com limite de 8 saltos, e `readlink()` devolve o alvo

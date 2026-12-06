@@ -1,0 +1,19 @@
+# OvsbOS ORRA - build do kernel Rust (no_std, bare-metal).
+#
+# Target bare-metal por padrao: cargo build ja gera o ELF do kernel.
+[build]
+target = "x86_64-unknown-none"
+
+[target.x86_64-unknown-none]
+# Linker script do boot: posiciona .multibook primeiro (cabecalho Multiboot2
+# nos primeiros 32KiB), kernel em 0x08000000 e define __bss_start/__bss_end
+# usados pelo boot.asm.
+# A flag `link-arg=-T` e passada via rustflags (já era o fluxo que vinha
+# funcionando). A flag --build-id=none e injetada pelo build.rs para garantir
+# que o cabecalho Multiboot2 fique nos primeiros bytes do ELF final.
+rustflags = [
+    "-C", "link-arg=-Tsrc/boot/linker.ld",
+    # Sem isto o rust-lld linka em PIE/PIC e rejeita as relocacoes absolutas
+    # do boot.asm (R_X86_64_32/64 local).
+    "-C", "relocation-model=static",
+]

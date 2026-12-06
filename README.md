@@ -1,6 +1,7 @@
 # TipOS v0.7.6.0
 
-Sistema operacional x86-64 com kernel OvsbMk, libc própria, compositor gráfico,
+Sistema operacional x86-64 com kernel **OvsbK em Rust** (o antigo OvsbMk
+C/Zig fica guardado como legado~), libc própria, compositor gráfico,
 editor TUI e suporte a execução de binários **musl-linked static PIE ELF**
 (Linux x86-64 compat) — incluindo o **Xorg 21.1.13**, que inicializa como
 servidor gráfico: carrega keymap XKB, cria pipes de comunicação e consome
@@ -8,7 +9,8 @@ dispositivos de entrada.
 
 ```
 /
-├── OvsbMk/          ─── KERNEL (ring 0)     ─── C + ASM + Zig
+├── OvsbK/           ─── KERNEL (ring 0)     ─── Rust puro (no_std)
+├── OvsbMk/          ─── kernel legado       ─── C + ASM + Zig (só descanso~)
 └── src/userland/    ─── Userland (ring 3)   ─── C freestanding
 ```
 
@@ -42,17 +44,36 @@ dispositivos de entrada.
 make all                  # kernel.elf → TipOS.iso
 make disk.img             # FAT32 64MB (cria se não existir)
 make userland             # compila + instala userland no disco (precisa de ../disp e ../term clonados)
-make run                  # QEMU (512MB, VGA std, serial stdio)
+make run                  # QEMU (1024MB, VGA std, serial stdio)
 
 # Ou passo a passo
 make kernel               # só kernel.elf
 make iso                  # só ISO
 make run-curses           # QEMU modo texto (sem X11)
-make run-test             # headless, log em /tmp/tipos-boot.log
+make run-test             # headless, log em build/boot.log
 
-# QEMU manual
-qemu-system-x86_64 -cdrom TipOS.iso -drive file=disk.img,format=raw,index=0 -m 512M
+# QEMU manual (a RAM é requisito, ver abaixo!)
+qemu-system-x86_64 -cdrom TipOS.iso -drive file=disk.img,format=raw,index=0 -m 1024M
 ```
+
+> **Requisitos do desktop (RAM):** o userland do X/fvwm/st foi linkado em
+> endereços fixos altos (FvwmPager termina em ~0x354908e0). Com **menos
+> de ~896 MiB** o loader escreve em RAM inexistente, o fvwm/st não
+> carregam e sobra só o cursor do X na tela (a "tela verde" é o test
+> pattern do kernel). Use `-m 1024M` (padrão do `RUN_RAM` no Makefile).
+> O kernel avisa no serial `Fase 4 ~ RAM: ... ~ POUCA!` quando detecta
+> menos que isso. Diagnóstico completo em
+> [`docs/desktop-requirements.md`](docs/desktop-requirements.md), kyun~
+
+> **Kernel Rust (OvsbK):** `make kernel` compila `OvsbK/` com cargo no
+> target `x86_64-unknown-none`. O initramfs do kernel vem de
+> `OVSB_OS_ROOT`; o Makefile procura sozinho o repo irmão `../OvsbOs`
+> (userland, fontes e X11). O overlay `userland-tipos/` guarda o que o
+> TipOS muda: o shell vira **tipsh** (só o nome, hihi~), tudo usa o FHS
+> do TipOS (`/bin`, `/share`, `/home/user`, sem `/usr`) e a config do
+> fvwm ganha a paleta pastel do NsCDE. Sem o OvsbOs, o build usa o modo
+> stub, o kernel boota até a Fase 5 e avisa `tipsh ELF: FALHA`,
+> baka~ >_<
 
 ## Shell (MkM>)
 

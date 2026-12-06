@@ -1,0 +1,29 @@
+# moe moe kyun <3
+# Userland do kernel Rust (OvsbK) no FHS do TipOS.
+#
+# Aqui vive só o que o TipOS muda em relação ao OvsbOs:
+#   - shell/main.c  → vira /bin/tipsh, com logs fofinhos e caminhos /share
+#   - fvwm-config.txt → /home/user/.fvwm/config, com a paleta pastel da Haruna
+# O resto (fontes, xkb, binários X11) continua vindo do repo irmão OvsbOs
+# via OVSB_OS_ROOT, baka~ >_<
+
+BUILD_DIR := build
+CC        ?= gcc
+
+# Mesmas flags do userland do OvsbOs (ELF64 estático, sem libc do host).
+CFLAGS := -nostdlib -static -no-pie -Os -fno-stack-protector \
+          -fno-pie -mno-red-zone -fno-builtin -Wall -Wextra \
+          -Wno-unused-parameter -Wl,--build-id=none -I shell
+
+.PHONY: all clean
+
+all: $(BUILD_DIR)/tipsh.elf
+
+# Base 0x03000000 igual à do shell original: o carregador ELF do kernel
+# carrega os segmentos PT_LOAD no p_vaddr, sem CR3 separado.
+$(BUILD_DIR)/tipsh.elf: shell/main.c shell/font8x8.h link.ld
+	@mkdir -p $(BUILD_DIR)
+	$(CC) $(CFLAGS) -Ttext=0x03000000 -T link.ld -o $@ shell/main.c
+
+clean:
+	rm -rf $(BUILD_DIR)

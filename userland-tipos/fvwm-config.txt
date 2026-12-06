@@ -1,0 +1,638 @@
+# Config do fvwm 2.6.9 p/ o TipOS — adaptada da config padrao do fvwm3
+# (config_1_3j9u.bin, 26.185 bytes, enviada pelo Mateus; original do fvwm3).
+# Arquivo de origem: userland-tipos/fvwm-config.txt.
+# No TipOS (FHS sem /usr) ele vai p/ /home/user/.fvwm/config, e as cores
+# sao da minha paleta NsCDE PastelPinkSelection, hihi~ <3
+# O que foi removido/ajustado p/ o 2.6.9 (o resto e o original do fvwm3):
+#  - DesktopConfiguration, EwmhBaseStruts c/ $[monitor.*], FPGrabFocusTransient,
+#    Move shuffle: nao existem no 2.6.9.
+#  - Secao 7 (Modules: FvwmButtons/FvwmPager/FvwmIconMan/FvwmScript/FvwmEvent/
+#    FvwmIdent) e os `Module ...` do StartFunction: modulos nao compilados
+#    (so o binario principal do fvwm; `make` falhava nos modulos por ordem
+#    de link do Xrender). Sem painel lateral por enquanto.
+#    ATUALIZACAO 2026-12-04: modulos compilados (FvwmIconMan, FvwmButtons e
+#    FvwmPager, musl estaticos ET_EXEC, bases 0x33000000/0x34000000/
+#    0x35000000) — a secao 7 voltou com barra de tarefas (FvwmIconMan
+#    embaixo) + pager (FvwmPager, canto superior direito). FvwmButtons
+#    compilado mas sem painel por enquanto. DesktopSize 1x1 + EdgeScroll 0
+#    (o ponteiro na borda rolava o viewport p/ outra pagina e a janela
+#    sumia — o mouse ia p/ (0,0) com a aceleracao 2x do X).
+#  - InitBackground/fvwm-root: sem o binario no ORRA (fundo = stipple do X).
+#  - PipeRead fvwm-menu-desktop / menu XDG: gerador inexistente no ORRA.
+#  - Quit via FvwmScript -> Quit builtin; terminal xterm -> st.
+#  - Fontes xft:Sans -> xft:DejaVu Sans (TTF em /share/fonts/truetype/;
+#    "Sans" e alias do fontconfig e nao casa sem o /etc/fonts).
+# A config minima anterior esta guardada em userland/fvwm-config-minimal.txt.
+#
+##################################
+#  ____________________________
+# (   _________________________)
+#  ) (__  _  _  _    _
+# (   __)( \/ )( \/\/ )/\/\
+#  ) (    \  /  \    //    \
+# (___)    \/    \/\/(_/\/\_) 3
+#
+#
+#  This is the default configuration file shipped with fvwm.
+#
+#  This config file is organized as follows:
+#
+#    1: Functions
+#    2: Styles
+#    3: Colorsets
+#    4: Menus
+#    5: Bindings
+#    6: Decor
+#    7: Modules
+#
+#################################
+
+# InfoStoreAdd can be used to store variable data internal to fvwm.
+# The variable can then be used in the configuration as $[infostore.name].
+#
+# You can also use environment variables but for data internal to fvwm
+# use InfoStore variables instead.
+#
+# The following is used in various menus.  Change this to your terminal of
+# choice.
+InfoStoreAdd terminal st
+
+# Módulos do fvwm no FHS do TipOS: eles moram em /share/fvwm/modules
+# (em vez do /usr/libexec/fvwm/2.6.9 compilado no binário), baka~ >_<
+ModulePath /share/fvwm/modules
+
+# This is used for "Run Command" and the Meta+Space key-binding.
+# runcmd is the binary name and runcmdopt contains additional
+# command line options.
+InfoStoreAdd runcmd "dmenu_run"
+InfoStoreAdd runcmdopt "-nb '#2b4e5e'"
+
+# DesktopConfiguration sets how fvwm handles desktops:
+#
+# * global -- the default. This means all screens show the same desktops/pages.
+# * per-monitor -- every monitor has its own virtual desktop/pages.
+#     For this mode it's recommended that FvwmPager is configured to
+#     use the monitor configuration option, so that only windows on that
+#     specific monitor are shown.
+# * shared -- the virtual desktops are shared across all monitors and each
+#     monitor shows a single desktop at a time. If one monitor switches to a
+#     desktop currently being viewed by another, the two monitors swap which
+#     desktop they are viewing.  This is similar to how Xmonad or Herbsflutwm
+#     handle desks.  This mode only works with two or more monitors.
+#
+
+###########
+# 1: Functions
+#
+# Fvwm can use custom functions for various tasks.
+# The syntax for defining a function named FunctionName is:
+#
+#   DestroyFunc FunctionName
+#   AddToFunc FunctionName
+#   + I [Action to do Immediately]
+#   + C [Action to do on a Mouse Click]
+#   + D [Action to do on a Mouse Double Click]
+#   + H [Action to do on a Mouse Hold]
+#   + M [Action to do on a Mouse Motion]
+###########
+
+# Start Function
+#
+# The start function is run right after fvwm is done reading
+# the config file. This function run after each restart
+# so using Test (Init) or Test (Restart) can further control
+# actions that are run during the first time run (Init) or
+# actions that are run after a restart.
+DestroyFunc StartFunction
+AddToFunc   StartFunction
++ I Module FvwmIconMan
++ I Module FvwmPager
+
+# Mouse Bindings Functions
+DestroyFunc RaiseMoveX
+AddToFunc RaiseMoveX
++ I Raise
++ M $0
++ D $1
+
+DestroyFunc RaiseMove
+AddToFunc RaiseMove
++ I Raise
++ M $0
+
+DestroyFunc MoveToCurrent
+AddToFunc MoveToCurrent
++ I ThisWindow MoveToPage
++ I ThisWindow MoveToDesk
+
+# Function: ViewManPage $0
+#
+# This function loads the man page $0 in an terminal
+# and is used with the help menu. If the manual page is
+# not found, point users at fvwm.org and keep terminal open.
+DestroyFunc ViewManPage
+AddToFunc   ViewManPage
++ I Exec exec $[infostore.terminal] -g 80x40 \
+  -n "Manual Page - $0" -T "Manual Page - $0" -e 'man "$0" || \
+  (echo "$[gt.Documentation can be found at https://www.fvwm.org]"; \
+  read tmp)'
+
+# Function: SetBG $0
+#
+# SetBG is used with the background menu to set the background
+# image and configure it to be loaded the next time fvwm is run.
+# Note, fvwm-root can't use .jpeg or resize images. Use something
+# like display, feh, etc.
+DestroyFunc SetBG
+AddToFunc   SetBG
++ I Test (f $[FVWM_USERDIR]/images/background/$0) \
+    Exec exec fvwm-root $[FVWM_USERDIR]/images/background/$0
++ I TestRc (Match) Exec exec ln -fs images/background/$0 \
+    $[FVWM_USERDIR]/.BGdefault
++ I TestRc (Match) Break
++ I Test (!f $[FVWM_DATADIR]/default-config/images/background/$0) Break
++ I Exec exec fvwm-root $[FVWM_DATADIR]/default-config/images/background/$0
++ I Exec exec ln -fs $[FVWM_DATADIR]/default-config/images/background/$0 \
+    $[FVWM_USERDIR]/.BGdefault
+
+
+# Function: IconManClick
+#
+# This function is run from FvwmIconMan when the button is clicked.
+DestroyFunc IconManClick
+AddToFunc   IconManClick
++ I ThisWindow (Raised, !Shaded, !Iconic, CurrentPage, AnyScreen) Iconify
++ I TestRc (Match) Break
++ I ThisWindow WindowShade off
++ I ThisWindow Iconify off
++ I ThisWindow Raise
++ I ThisWindow (AcceptsFocus) FlipFocus
+
+# Function: ToggleTitle
+#
+# This function will toggle if fvwm shows the TitleBar.
+DestroyFunc ToggleTitle
+AddToFunc   ToggleTitle
++ I ThisWindow (HasTitle) WindowStyle !Title
++ I TestRc (NoMatch) WindowStyle Title
+
+# Function: ChangeDesk
+#
+# This function is called by FvwmEvent every time the Desk is changed.
+DestroyFunc ChangeDesk
+AddToFunc   ChangeDesk
++ I SendToModule FvwmButtons ChangeButton desk0 Colorset 10
++ I SendToModule FvwmButtons ChangeButton desk1 Colorset 10
++ I SendToModule FvwmButtons ChangeButton desk2 Colorset 10
++ I SendToModule FvwmButtons ChangeButton desk3 Colorset 10
++ I SendToModule FvwmButtons ChangeButton desk$0 Colorset 11
+
+
+#############
+# 2: Styles #
+#############
+
+# Desktops and Pages
+#
+# Fvwm has both Virtual Desktops and Pages. Each Desktop is built from
+# a grid of Pages. The following sets the name of four Desktops and then
+# divides each Desktop into a 2x2 grid of Pages that are positioned as
+#
+#   +---+---+
+#   |   |   |
+#   +---+---+
+#   |   |   |
+#   +---+---+
+#
+DesktopName 0 Main
+DesktopSize 1x1
+
+# EdgeScroll 0 0: pagina unica (DesktopSize 1x1) — o ponteiro na borda
+# NAO rola o viewport (antes, com 2x2, o mouse na borda rolava a pagina
+# e a janela sumia da tela). EdgeResistance -1 desliga o timer.
+EdgeScroll 0 0
+EdgeResistance -1
+EdgeThickness 1
+Style * EdgeMoveDelay 350, EdgeMoveResistance 350
+
+# EwmhBaseStruts [left] [right] [top] [bottom]: reserva 30 px embaixo
+# p/ a barra de tarefas (FvwmIconMan) — janelas maximizadas nao a cobrem.
+EwmhBaseStruts 0 0 0 30
+
+# EwmhBaseStruts [screen name] [left] [right] [top] [bottom]
+# Reserves space along the edge(s) of the Screen that will not
+# be covered when maximizing or placing windows.
+
+# This sets the ClickTime and MoveThreshold used to determine
+# Double Clicks, Hold and Move for the mouse.
+ClickTime 250
+MoveThreshold 3
+
+# Sets the focus style to SloppyFocus and a mouse click
+# in a window will Raise it.
+Style * SloppyFocus, MouseFocusClickRaises
+
+# Default Font
+DefaultFont "xft:DejaVu Sans:Bold:size=8:antialias=True"
+
+# Window Placement
+Style * MinOverlapPlacement, GrabFocusOff, !UsePPosition
+
+# Sets all windows to OpaqueMove (vs a wired frame) and  windows will
+# snap to each other and the edge of the screen.
+OpaqueMoveSize unlimited
+Style * ResizeOpaque, SnapAttraction 15 SameType ScreenAll, SnapGrid
+
+# Transient Windows (such as open file windows)
+Style * DecorateTransient, StackTransientParent
+
+# WindowShade
+Style * WindowShadeScrolls, WindowShadeSteps 10
+
+# Ignore Numlock and other modifiers for bindings
+# See http://fvwm.org/documentation/faq/#why-do-numlock-capslock-and-scrolllock-interfere-with-clicktofocus-andor-my-mouse-bindings
+IgnoreModifiers L25
+
+# Decor Styles
+Style * BorderWidth 5, HandleWidth 5, MWMButtons, FvwmBorder, FirmBorder
+Style * Colorset 1, HilightColorset 2
+
+# BorderColorset and HilightBorderColorset take 8 positive colorsets
+# to specify the colorset for each edge and handle (corner). The order is:
+#   North NorthEast East SouthEast South SouthWest West NorthWest
+# This makes the edges and corners (handles) different colors.
+Style * BorderColorset 3 4 3 4 3 4 3 4
+Style * HilightBorderColorset 4 8 4 8 4 8 4 8
+
+# Disable Icons from appearing on desktop.
+# Comment this out or use Style * Icon to get the icons back.
+Style * !Icon
+
+# ICCCM allows windows to tell the WM to not give them keyboard focus.
+# Many windows use this incorrectly and expect keyboard focus anyways.
+# This styles tells fvwm to ignore this property, which makes some
+# applications (such as java and electron apps) behave better.
+Style * Lenience
+
+# Window Specific Styles
+# (Style RightPanel/ConfirmQuit/FvwmIdent removidos: janelas de modulos
+# nao compilados.)
+
+#######
+# 3: Colorsets
+#
+# Colorsets can be used to configure the color of the various
+# parts of fvwm such as window decor, menus, modules, etc.
+#
+# Colorset Convention
+#
+#   0 - Default
+#   1 - Inactive Windows
+#   2 - Active Window
+#   3 - Inactive Windows Borders
+#   4 - Active Windows Borders
+#   5 - Menu - Inactive Item
+#   6 - Menu - Active Item
+#   7 - Menu - Grayed Item
+#   8 - Menu - Title
+#   9 - Reserved
+#  10+ Modules
+#      10 - Module Default
+#      11 - Module Hilight
+#      12 - Module ActiveButton (Mouse Hover)
+#      13 - FvwmPager Active Page
+#      14 - FvwmIconMan Iconified Button
+###########
+# Paleta NsCDE PastelPinkSelection (minha config fofinha, hihi~ <3)
+# Fonte: ~/.NsCDE/Colorset.fvwmgen (tema PastelPinkSelection, 8 cores).
+# Os hex de 12 dígitos são r16g16b16 do NsCDE, não é typo, baka~ >_<
+Colorset 0  fg #000000000000, bg #92c5939fb258, hi #dde7fffff1dc, sh #634a925a7ed6, Plain, NoShape
+Colorset 1  fg #000000000000, bg #adadffffdddd, hi #dde7fffff1dc, sh #634a925a7ed6, fgsh #939fd998bc95, Plain, NoShape
+Colorset 2  fg #000000000000, bg #f6f6c2c2f3f3, hi #fc46e6c4fb08, sh #8e4470328c88, fgsh #d1eaa58bcf5b, Plain, NoShape
+Colorset 3  fg #000000000000, bg #b3b3b4b4bebe, hi #df4edfbce409, sh #619862236797, Plain, NoShape
+Colorset 4  fg #000000000000, bg #e0e0a5a5cfcf, hi #f2d3d9c2eb9a, sh #7c7d5bb3730a, Plain, NoShape
+Colorset 5  fg #800080008000, bg #adadffffdddd, hi #dde7fffff1dc, sh #634a925a7ed6, Plain, NoShape
+Colorset 6  fg #ffffffffffff, bg #6b84717d8e81, hi #c65cc97dd8ae, sh #40804415557d, fgsh #40804415557d, Plain, NoShape
+Colorset 7  fg #939fd998bc95, bg #b3b3b4b4bebe, hi #df4edfbce409, sh #619862236797, Plain, NoShape
+Colorset 8  fg #000000000000, bg #f6f6c2c2f3f3, hi #fc46e6c4fb08, sh #8e4470328c88, Plain, NoShape
+Colorset 10 fg #000000000000, bg #adadffffdddd, hi #dde7fffff1dc, sh #634a925a7ed6, Plain, NoShape
+Colorset 11 fg #000000000000, bg #f6f6c2c2f3f3, hi #fc46e6c4fb08, sh #8e4470328c88, Plain, NoShape
+Colorset 12 fg #000000000000, bg #b3b3b4b4bebe, hi #df4edfbce409, sh #619862236797, Plain, NoShape
+Colorset 13 fg #ffffffffffff, bg #e0e0a5a5cfcf, hi #f2d3d9c2eb9a, sh #7c7d5bb3730a, Plain, NoShape
+Colorset 14 fg #ffffffffffff, bg #7e7e8585a7a7, hi #c65cc97dd8ae, sh #40804415557d, Plain, NoShape
+
+#######
+# 4: Menus
+###########
+MenuStyle * MenuColorset 5, ActiveColorset 6, GreyedColorset 7, TitleColorset 8
+MenuStyle * Hilight3DOff, HilightBack, HilightTitleBack, SeparatorsLong
+MenuStyle * TrianglesSolid, TrianglesUseFore
+MenuStyle * ItemFormat "%s%|%3.1i%5.3l%5l%5r%5.3>%|"
+MenuStyle * Font "xft:DejaVu Sans:Bold:size=8:antialias=True"
+
+# Root Menu
+#
+# The root menu will PopUp with a click in the root
+# window or using alt-f1 (or menu).
+DestroyMenu MenuFvwmRoot
+AddToMenu   MenuFvwmRoot "Fvwm" Title
++ "$[gt.&Programs]%icons/programs.png%" Popup MenuPrograms
++ "&XTerm%icons/terminal.png%"          Exec exec $[infostore.terminal]
+Test (x $[infostore.runcmd]) + "R&un Command%icons/run_arrow.png%" Exec exec $[infostore.runcmd] $[infostore.runcmdopt]
++ "" Nop
+Test (x FvwmPrompt) + "&FvwmPrompt%icons/terminal.png%" Exec exec $[infostore.terminal] -e FvwmPrompt
++ "$[gt.&Wallpapers]%icons/wallpaper.png%" Popup BGMenu
++ "$[gt.M&an Pages]%icons/help.png%"       Popup MenuFvwmManPages
++ "" Nop
++ "$[gt.Re&fresh]%icons/refresh.png%" Refresh
++ "$[gt.&Restart]%icons/restart.png%" Restart
++ "$[gt.&Quit]%icons/quit.png%"       Quit
+
+# Generate XDGMenu
+
+# Programs Menu
+#
+# This test for some common programs and adds them to the menu.
+# When adding programs you don't need to use the Test (x foo)
+# lines as this is only to help make this menu portable.
+DestroyMenu MenuPrograms
+AddToMenu   MenuPrograms "$[gt.Programs]" Title
+Test (x chromium) + "Chromium" Exec exec chromium
+Test (x firefox) + "Firefox" Exec exec firefox
+Test (x google-chrome) + "Google-Chrome" Exec exec google-chrome
+Test (x gvim) + "gVim" Exec exec gvim
+Test (x emacs) + "Emacs" Exec exec emacs
+Test (x gimp) + "Gimp" Exec exec gimp
+Test (x vlc) + "VLC" Exec exec vlc
+
+# Background Menu
+#
+# Backgrounds are located in ~/.fvwm/images/background/
+# Menu icons are located in ~/.fvwm/images/bgicons/
+DestroyMenu BGMenu
+AddToMenu   BGMenu "$[gt.Wallpapers]" Title
++ "$[gt.Floral]%bgicons/bg1.png%"  SetBG bg1.png
++ "$[gt.Circles]%bgicons/bg2.png%" SetBG bg2.png
++ "$[gt.Space]%bgicons/bg3.png%"   SetBG bg3.png
+
+# Window Operations Menus
+DestroyMenu MenuWindowOps
+AddToMenu   MenuWindowOps
++ "$[gt.Move]"         Move
++ "$[gt.Resize]"       Resize
++ "$[gt.(De)Iconify]"  Iconify
++ "$[gt.(Un)Maximize]" Maximize
++ "$[gt.(Un)Shade]"    WindowShade
++ "$[gt.(Un)Stick]"    Stick
++ "" Nop
++ "$[gt.Close]"   Close
++ "$[gt.More]..." Menu MenuWindowOpsLong This 0 0
+
+DestroyMenu MenuWindowOpsLong
+AddToMenu   MenuWindowOpsLong "$[gt.Window Ops]" Title
++ "$[gt.Move]%icons/win/move.png%"           Move
++ "$[gt.Resize]%icons/win/resize.png%"       Resize
++ "$[gt.(De)Iconify]%icons/win/iconify.png%" Iconify
++ "$[gt.(Un)Maximize]%icons/win/max.png%"    Maximize
++ "$[gt.(Un)Shade]%icons/win/shade.png%"     WindowShade
++ "$[gt.(Un)Sticky]%icons/win/sticky.png%"   Stick
++ "$[gt.(No)Title Bar]%icons/win/title.png%" Pick (CirculateHit) ToggleTitle
++ "$[gt.Send To]%icons/win/sendto.png%"      Popup MenuSendTo
++ "" Nop
++ "$[gt.Close]%icons/win/close.png%"     Close
++ "$[gt.Destroy]%icons/win/destroy.png%" Destroy
++ "" Nop
++ "$[gt.Raise]%icons/win/raise.png%" Raise
++ "$[gt.Lower]%icons/win/lower.png%" Lower
++ "" Nop
++ "$[gt.Stays On Top]%icons/win/top.png%"       Pick (CirculateHit) Layer 0 6
++ "$[gt.Stays Put]%icons/win/stays.png%"        Pick (CirculateHit) Layer 0 4
++ "$[gt.Stays On Bottom]%icons/win/bottom.png%" Pick (CirculateHit) Layer 0 2
++ "" Nop
++ "$[gt.Identify]%icons/info.png%" Module FvwmIdent
+
+DestroyMenu MenuIconOps
+AddToMenu   MenuIconOps
++ "$[gt.(De)Iconify]%icons/win/iconify.png%" Iconify
++ "$[gt.(Un)Maximize]%icons/win/max.png%"    Maximize
++ "$[gt.(Un)Shade]%icons/win/shade.png%"     WindowShade
++ "$[gt.(Un)Sticky]%icons/win/sticky.png%"   Stick
++ "$[gt.(No)TitleBar]%icons/win/title.png%"  Pick (CirculateHit) ToggleTitle
++ "$[gt.Send To]%icons/win/sendto.png%"      Popup MenuSendTo
++ "" Nop
++ "$[gt.Close]%icons/win/close.png%"     Close
++ "$[gt.Destroy]%icons/win/destroy.png%" Destroy
++ "" Nop
++ "$[gt.Raise]%icons/win/raise.png%" Raise
++ "$[gt.Lower]%icons/win/lower.png%" Lower
++ "" Nop
++ "$[gt.Stays On Top]%icons/win/top.png%"       Pick (CirculateHit) Layer 0 6
++ "$[gt.Stays Put]%icons/win/stays.png%"        Pick (CirculateHit) Layer 0 4
++ "$[gt.Stays On Bottom]%icons/win/bottom.png%" Pick (CirculateHit) Layer 0 2
++ "" Nop
++ "$[gt.Identify]%icons/info.png%" Module FvwmIdent
+
+DestroyMenu MenuSendTo
+AddToMenu MenuSendTo
++ "$[gt.Current]" MoveToCurrent
++ "$[gt.Page]"    PopUp MenuSendToPage
++ "$[gt.Desk]"    PopUp MenuSendToDesk
+
+DestroyMenu MenuSendToDesk
+AddToMenu   MenuSendToDesk
++ "$[gt.Desk] 0" MoveToDesk 0 0
++ "$[gt.Desk] 1" MoveToDesk 0 1
++ "$[gt.Desk] 2" MoveToDesk 0 2
++ "$[gt.Desk] 3" MoveToDesk 0 3
+
+DestroyMenu MenuSendToPage
+AddToMenu   MenuSendToPage
++ "$[gt.Page] (0,0)" MoveToPage 0 0
++ "$[gt.Page] (0,1)" MoveToPage 0 1
++ "$[gt.Page] (1,0)" MoveToPage 1 0
++ "$[gt.Page] (1,1)" MoveToPage 1 1
+
+
+# Fvwm Man Pages (Help) Menu
+DestroyMenu MenuFvwmManPages
+AddToMenu   MenuFvwmManPages "Help" Title
++ "fvwm3"         ViewManPage fvwm3
++ "fvwm3commands" ViewManPage fvwm3commands
++ "fvwm3styles"   ViewManPage fvwm3styles
++ "fvwm3menus"    ViewManPage fvwm3menus
++ "fvwm3all"      ViewManPage fvwm3all
++ "" Nop
++ "FvwmAnimate"   ViewManPage FvwmAnimate
++ "FvwmAuto"      ViewManPage FvwmAuto
++ "FvwmBacker"    ViewManPage FvwmBacker
++ "FvwmButtons"   ViewManPage FvwmButtons
++ "FvwmCommand"   ViewManPage FvwmCommand
++ "FvwmEvent"     ViewManPage FvwmEvent
++ "FvwmIconMan"   ViewManPage FvwmIconMan
++ "FvwmIdent"     ViewManPage FvwmIdent
++ "FvwmPager"     ViewManPage FvwmPager
++ "FvwmPerl"      ViewManPage FvwmPerl
+Test (x FvwmPrompt) + "FvwmPrompt" ViewManPage FvwmPrompt
++ "FvwmRearrange" ViewManPage FvwmRearrange
++ "FvwmScript"    ViewManPage FvwmScript
++ "" Nop
++ "fvwm-root"           ViewManPage fvwm-root
++ "fvwm-menu-desktop"   ViewManPage fvwm-menu-desktop
++ "fvwm-menu-directory" ViewManPage fvwm-menu-directory
++ "fvwm-menu-xlock"     ViewManPage fvwm-menu-xlock
+
+#######
+# 5: Mouse and Key bindings
+#
+# Contexts:
+#     R = Root Window                 rrrrrrrrrrrrrrrrrrrrrr
+#     W = Application Window          rIrrrr<---------^rrrrr
+#     F = Frame Corners               rrrrrr[13TTTT642]rrrrr
+#     S = Frame Sides                 rIrrrr[wwwwwwwww]rrrrr
+#     T = Title Bar                   rrrrrr[wwwwwwwww]rrrrr
+#     I = Icon                        rIrrrrv_________>rrrrr
+#                                     rrrrrrrrrrrrrrrrrrrrrr
+#
+#     Numbers are buttons: [1 3 5 7 9  TTTTT  0 8 6 4 2]
+#
+# Modifiers: (A)ny, (C)ontrol, (S)hift, (M)eta, (N)othing
+#
+# Format: Key <X>  <Context> <Modifier> <Action>
+#         Mouse <X> <Context> <Modifier> <Action>
+####################
+
+# Alt-F1 or Menu to load the root menu and Alt-Tab for a WindowList.
+# Ctrl-F1/F2/F3/F4 will switch between the Virtual Desktops.
+# Super_R (windows key) will launch a terminal.
+# Alt-Space to launch dmenu (Note: dmenu must be present in the system)
+#
+# Silent suppresses any errors (such as keyboards with no Menu key).
+Silent Key F1      A M Menu MenuFvwmRoot
+Silent Key Menu    A A Menu MenuFvwmRoot
+Silent Key Tab     A M WindowList Root c c NoDeskSort, NoGeometry, SelectOnRelease Meta_L, CurrentAtEnd
+Silent Key F1      A C GotoDesk 0 0
+Silent Key F2      A C GotoDesk 0 1
+Silent Key F3      A C GotoDesk 0 2
+Silent Key F4      A C GotoDesk 0 3
+Silent Key Super_R A A Exec exec $[infostore.terminal]
+Test (x $[infostore.runcmd]) Silent Key Space A M Exec exec $[infostore.runcmd] $[infostore.runcmdopt]
+
+# Window Buttons: [1 3 5 7 9  TTTTT  0 8 6 4 2]
+#   1 - Open the WindowOps menu.
+#   2 - Close on single click, Destory on double click.
+#   4 - Maximize (right/middle button will only maximize vertical/horizontal)
+#   6 - Iconify (minimize)
+Mouse 1 1 A Menu MenuWindowOps Delete
+Mouse 1 2 A Close
+Mouse 1 4 A Maximize 100 100
+Mouse 2 4 A Maximize 0 100
+Mouse 3 4 A Maximize 100 0
+Mouse 1 6 A Iconify
+
+#   TitleBar: Click to Raise, Move, Double Click to Maximize
+#             Mouse Wheel Up/Down to WindowShade On/Off
+#   Borders: Click to raise, Move to Resize
+#   Root Window: Left Click - Main Menu
+#                Right Click - WindowOps Menu
+#                Middle Click - Window List Menu
+#   Right click TitleBar/Borders for WindowOps Menu
+Mouse 1 T    A RaiseMoveX Move Maximize
+Mouse 1 FS   A RaiseMove Resize
+Mouse 4 T    A WindowShade True
+Mouse 5 T    A WindowShade False
+Mouse 1 R    A Menu MenuFvwmRoot
+Mouse 2 R    A WindowList
+Mouse 3 R    A Menu MenuWindowOpsLong
+Mouse 1 I    A RaiseMoveX Move "Iconify off"
+Mouse 3 T    A Menu MenuWindowOps
+Mouse 3 I    A Menu MenuIconOps
+
+# 6: Window Decor
+#
+# Buttons Locations: [1 3 5 7 9  TTTTT  0 8 6 4 2]
+#
+#   1 - WindowOps Menu
+#   2 - Close
+#   4 - Maximize
+#   6 - Minimize
+###########
+TitleStyle Centered Height 18 -- Flat
+ButtonStyle All ActiveUp Vector 5 15x15@4 15x85@3 85x85@3 85x15@3 \
+                15x15@3 -- Flat
+ButtonStyle All ToggledActiveUp Vector 5 15x15@4 15x85@3 85x85@3 \
+                85x15@3 15x15@3 -- Flat
+ButtonStyle All ActiveDown Vector 5 20x20@4 20x80@3 80x80@3 80x20@3 \
+                20x20@3 -- Flat
+ButtonStyle All ToggledActiveDown Vector 5 20x20@4 20x80@3 80x80@3 \
+                80x20@3 20x20@3 -- Flat
+ButtonStyle All ToggledInactive Vector 5 47x47@3 47x53@3 53x53@3 \
+                53x47@3 47x47@3 -- Flat
+ButtonStyle All Inactive Vector 5 47x47@3 47x53@3 53x53@3 53x47@3 \
+                47x47@3 -- Flat
+AddButtonStyle 1 Active Vector 5 45x45@3 55x45@3 55x55@3 45x55@3 45x45@3
+AddButtonStyle 2 Active Vector 4 35x35@3 65x65@3 35x65@4 65x35@3
+AddButtonStyle 4 Active Vector 8 30x70@3 30x30@3 70x30@3 70x70@3 30x70@3 \
+                 30x50@4 50x50@3 50x70@3
+AddButtonStyle 4 ToggledActiveUp Vector 8 30x70@3 30x30@3 70x30@3 70x70@3 \
+                 30x70@3 50x30@4 50x50@3 70x50@3
+AddButtonStyle 6 Active Vector 5 35x60@3 65x60@3 65x50@3 35x50@3 35x60@3
+ButtonStyle All - Clear
+ButtonStyle 1 - MwmDecorMenu
+ButtonStyle 4 - MwmDecorMax
+ButtonStyle 6 - MwmDecorMin
+
+############
+# Local configuration file. For use with the default-config.
+#
+# If $FVWMUSER_DIR/local.config ($HOME/.fvwm/local.config by default)
+# exists, then read it. This allows changes to default-config settings
+# without needing a full copy of the default-config. This will also allow
+# default-config changes to get used after upgrades (if applicable).
+Test (f $[FVWM_USERDIR]/local.config) Read $[FVWM_USERDIR]/local.config
+
+##############
+# 7: Modules #
+##############
+#
+# Barra de tarefas + pager (ORRA, 2026-12-04). Modulos compilados
+# estaticos p/ o ORRA (musl, ET_EXEC; bases: FvwmIconMan 0x33000000,
+# FvwmButtons 0x34000000, FvwmPager 0x35000000) e embutidos no
+# initramfs em /share/fvwm/modules/ (ModulePath definido no topo, FHS do TipOS).
+# FvwmButtons esta compilado mas sem painel por enquanto.
+
+# Janelas dos modulos: sem titulo/borda, grudadas (Sticky), fora da
+# lista de janelas (WindowListSkip) — sao parte do desktop, nao janelas.
+Style "FvwmIconMan" NoTitle, Sticky, WindowListSkip, BorderWidth 0, HandleWidth 0
+Style "FvwmPager"   NoTitle, Sticky, WindowListSkip, BorderWidth 0, HandleWidth 0
+
+# FvwmIconMan: barra de tarefas embaixo (um botao por janela; o st
+# aparece como "st-256color: Untitled"). Clique = IconManClick.
+# ManagerGeometry 6x1+0-0 = 6 colunas x 1 linha, TAMANHO FIXO, no
+# canto inferior esquerdo (+0-0: x da esquerda, y de baixo). Com
+# ButtonGeometry 213x30 a barra tem 6*213=1278 px de largura e 30
+# de altura; com 1 janela o botao estica a largura toda, e com
+# mais janelas os botoes se estreitam p/ caber. (Antes: 0x1-0-0
+# deixava a barra com 200 px no canto inferior direito — o "-0"
+# do X ancora na direita, nao na esquerda.)
+# O "*FvwmIconMan: Geometry" NAO existe no 2.6.9 (o modulo avisa
+# "Geometry option no longer supported") — posicao/tamanho vem so
+# do ManagerGeometry + ButtonGeometry.
+# Font "fixed" (bitmap do servidor, sem Xft/fontconfig): com
+# "xft:DejaVu Sans:size=10" o IconMan crashava o st (EXC vec=14,
+# ret com fragmento de nome de fonte) — ver PROGRESS.md 2026-12-05.
+*FvwmIconMan: NumManagers 1
+*FvwmIconMan: Resolution global
+*FvwmIconMan: ManagerGeometry 6x1+0-0
+*FvwmIconMan: Font fixed
+*FvwmIconMan: PlainColorset 0
+*FvwmIconMan: FocusColorset 2
+*FvwmIconMan: DrawIcons false
+*FvwmIconMan: UseWinList true
+*FvwmIconMan: ShowOnlyFocused false
+*FvwmIconMan: ButtonGeometry 213x30
+*FvwmIconMan: Action Mouse 1 N sendcommand "IconManClick"
+
+# FvwmPager: visao do desktop no canto superior direito (160x100).
+*FvwmPager: Geometry 160x100-0+0
+*FvwmPager: DeskTopScale 8
+*FvwmPager: Label 0 Main

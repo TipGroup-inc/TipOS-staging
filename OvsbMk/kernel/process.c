@@ -25,6 +25,7 @@
 extern void fds_cleanup(void);
 
 pcb_t pcb_table[MAX_PROC];
+pcb_t *g_resumed_pcb;
 int current_pid = 0;
 static int pcb_count = 0;
 uint32_t dbg_setup_count = 0;
@@ -65,6 +66,10 @@ void process_init(void) {
         pcb_table[i].th_parent_pid = -1;
         pcb_table[i].clear_tid = 0;
         pcb_table[i].state = PROC_EMPTY;
+        /* MXCSR padrao (excecoes SSE mascaradas) no area FXSAVE.
+         * Sem isso um fxrstor de estado zerado liga #XM no primeiro
+         * memcpy SSE2 da musl e corrompe o mallocng~ */
+        *(uint32_t *)(pcb_table[i].fpu_state + 24) = 0x1F80;
     }
     pcb_count = 0;
     current_pid = 0;
@@ -431,26 +436,17 @@ void schedule(void) {
             serial_puthex((uint32_t)nf[14]);
             serial_puts("\r\n");
             context_switch_kern(&pcb_table[prev], &pcb_table[next_idx]);
+
+            /* Acordei do bloqueio: o asm voltou para o fluxo C usando
+             * kernel_rsp = pilha C. Reaponta para o trapframe fixo do
+             * proceso que acordou (o asm guardou o ponteiro em
+             * g_resumed_pcb). */
+            if (g_resumed_pcb) {
+                g_resumed_pcb->kernel_rsp =
+                    g_resumed_pcb->rsp0 - (15 + 5) * 8;
+                g_resumed_pcb = 0;
+            }
             return;
-        }
-    }
-    {
-        /* ~~ debug: frame do proximo processo antes do switch ~~ */
-        static int dbg_cs = 0;
-        if (dbg_cs < 4 && pcb_table[next_idx].pid >= 3) {
-            dbg_cs++;
-            uint64_t *fr = (uint64_t *)pcb_table[next_idx].kernel_rsp;
-            serial_puts("[cs] krsp=");
-            serial_puthex((uint32_t)pcb_table[next_idx].kernel_rsp);
-            serial_puts(" pml4=");
-            serial_puthex((uint32_t)pcb_table[next_idx].pml4);
-            serial_puts("\r\n[fr] rip=");
-            serial_puthex((uint32_t)fr[15]);
-            serial_puts(" cs=");
-            serial_puthex((uint32_t)fr[16]);
-            serial_puts(" rsp=");
-            serial_puthex((uint32_t)fr[18]);
-            serial_puts("\r\n");
         }
     }
     context_switch(&pcb_table[prev], &pcb_table[next_idx]);
@@ -563,17 +559,21 @@ uint64_t setup_linux_user_stack(pcb_t *pcb, uint64_t user_stack_top,
     *--sp = 0;      *--sp = 23;        /* AT_SECURE — "to suave, sem seccomp" */
     *--sp = 0x1000; *--sp = 6;         /* AT_PAGESZ — 4KB, padrao~ */
     *--sp = elf_base; *--sp = 7;       /* AT_BASE — base do PIE pro self-reloc~ */
-    *--sp = random_addr; *--sp = 15;   /* AT_RANDOM — "sorteia um numero ai!" */
+    *--sp = random_addr; *--sp = 25;   /* AT_RANDOM (25, nao AT_PLATFORM=15) */
 
     /* ~~ Ambiente: ponteiros + NULL terminador ~~
      * AGORA com variaveis de verdade! O musl procura o environ
-     * logo apos o argv — e o FVWM le o DISPLAY daqui~ kyun~ */
+     * logo apos o argv — e o FVWM le o DISPLAY daqui~ kyun~
+     * Ordem Linux (baixo→alto): argc, argv[], 0, envp[], 0, auxv[].
+     * Escrevendo de tras pra frente: auxv, 0 (env), envp, 0 (argv),
+     * argv, argc. Antes had 2 zeros antes do env e nenhum depois,
+     * o que deixava environ vazio e o AT_PHDR/AT_BASE fora do alcance. */
+    *--sp = 0;   /* termina o envp[] */
     for (int i = envc - 1; i >= 0; i--) *--sp = env_ptrs[i];
-    *--sp = 0;
+    *--sp = 0;   /* termina o argv[] */
 
     /* ~~ Argumentos: o array de ponteiros + argc ~~ */
     if (argc > 0 && argv) {
-        *--sp = 0;  /* NULL termina o argv[] */
         for (int i = argc - 1; i >= 0; i--) *--sp = str_ptrs[i];
         *--sp = (uint64_t)argc;
     } else {
@@ -605,11 +605,25 @@ static uint64_t child_frame_for(uint64_t child_pml4, uint64_t va) {
     uint64_t *pt   = (uint64_t *)(uintptr_t)(pd[(va >> 21) & 0x1FF] & ~0xFFFULL);
     uint64_t pte   = pt[(va >> 12) & 0x1FF];
     if (!(pte & 1)) return 0;
+    /* ~~ split_2mb_pde preserva os frames do PAI e map_user_4kb nao
+     * aloca nada quando o PTE ja existe. Sem isso o filho compartilha
+     * a MESMA pagina fisica da pilha: o canary do dash e escrito pelo
+     * pai depois do fork -> __stack_chk_fail -> hlt -> #GP. Forca
+     * frame novo antes de copiar o conteudo. */
+    {
+        void *fresh = mmap_user(0, 4096, 3, 0);
+        if (!fresh) return 0;
+        pt[(va >> 12) & 0x1FF] = ((uint64_t)(uintptr_t)fresh & ~0xFFFULL) | 0x07;
+        __asm__ volatile("invlpg (%0)" :: "r"(va) : "memory");
+        pte = pt[(va >> 12) & 0x1FF];
+    }
     return pte & 0x000FFFFFFFFFF000ULL;   /* só bits 51:12 (NX/avail fora!) */
 }
 
 /* copia página user: fonte lida pelo VA direto (CR3 é o pai na syscall)~ */
-static void copy_user_space(uint64_t src_pml4_pa, uint64_t dst_pml4_pa) {
+static void copy_user_space(uint64_t src_pml4_pa, uint64_t dst_pml4_pa,
+                            uint64_t skip_a_lo, uint64_t skip_a_hi,
+                            uint64_t skip_b_lo, uint64_t skip_b_hi) {
     uint64_t *sp4 = (uint64_t *)(uintptr_t)src_pml4_pa;
     for (int i = 0; i < 512; i++) {
         uint64_t e4 = sp4[i];
@@ -628,6 +642,8 @@ static void copy_user_space(uint64_t src_pml4_pa, uint64_t dst_pml4_pa) {
                     uint64_t pa2 = e2 & 0x000FFFFFE00000ULL;   /* bits 51:21 */
                     for (int n = 0; n < 512; n++) {
                         uint64_t va = base + ((uint64_t)n << 12);
+                        if ((va >= skip_a_lo && va < skip_a_hi) ||
+                            (va >= skip_b_lo && va < skip_b_hi)) continue;
                         uint64_t fr = child_frame_for(dst_pml4_pa, va);
                         if (!fr) {
                             serial_puts("[fork!] huge sem frame va=");
@@ -659,6 +675,8 @@ static void copy_user_space(uint64_t src_pml4_pa, uint64_t dst_pml4_pa) {
                         uint64_t e1 = spt[n];
                         if (!(e1 & 1) || !(e1 & 4)) continue;
                         uint64_t va = base + ((uint64_t)n << 12);
+                        if ((va >= skip_a_lo && va < skip_a_hi) ||
+                            (va >= skip_b_lo && va < skip_b_hi)) continue;
                         uint64_t pa1 = e1 & 0x000FFFFFFFFFF000ULL;
                         uint64_t fr = child_frame_for(dst_pml4_pa, va);
                         if (!fr) {
@@ -700,7 +718,7 @@ int proc_fork(uint64_t *parent_kframe) {
     void *kstack = kmalloc(STACK_SIZE);
     if (!kstack) { serial_puts("[fork] sem kstack\r\n"); return -1; }
 
-    uint64_t child_pml4 = pml4_create();
+    uint64_t child_pml4 = pml4_deep_copy_user();
     if (!child_pml4) { kfree(kstack); serial_puts("[fork] sem pml4\r\n"); return -1; }
 
     pcb_t *p = &pcb_table[slot];
@@ -731,7 +749,11 @@ int proc_fork(uint64_t *parent_kframe) {
     if (slot >= pcb_count) pcb_count = slot + 1;
 
     serial_puts("[fork] copiando memoria...\r\n");
-    copy_user_space(par->pml4, child_pml4);
+    copy_user_space(par->pml4, child_pml4,
+                    (uint64_t)(uintptr_t)kstack & ~0xFFFULL,
+                    ((uint64_t)(uintptr_t)kstack + STACK_SIZE + 0xFFF) & ~0xFFFULL,
+                    (par->rsp0 - STACK_SIZE) & ~0xFFFULL,
+                    (par->rsp0 + 0xFFF) & ~0xFFFULL);
     serial_puts("[fork] memoria ok\r\n");
 
     /* ~~ fd table própria pro filho — do POOL estático, no slot dele~~
@@ -763,6 +785,8 @@ int proc_fork(uint64_t *parent_kframe) {
         serial_puthex((uint32_t)(live_fs & 0xFFFFFFFF));
         serial_puts("\r\n");
         p->fs_base = live_fs ? live_fs : par->fs_base;
+        /* ~~ filho herda o estado XMM/SSE do pai no momento do fork ~~ */
+        for (int w = 0; w < 512; w++) p->fpu_state[w] = par->fpu_state[w];
     }
     uint64_t *sp = (uint64_t *)p->rsp0;
     sp -= 20;
@@ -773,12 +797,13 @@ int proc_fork(uint64_t *parent_kframe) {
      * O kframe[1] (slot do rcx) foi sobrescrito com o arg4 pelo Zig~ */
     sp[15] = parent_kframe[15];     /* RIP de retorno (stash!) */
     sp[16] = 0x1B;                  /* CS ring3 */
-    sp[17] = parent_kframe[16];     /* RFLAGS de retorno (stash!) */
+    sp[17] = parent_kframe[17];     /* RFLAGS de retorno (frame!) */
     sp[18] = user_rsp_now;          /* RSP = user rsp do pai na syscall */
     sp[19] = 0x23;                  /* SS ring3 */
     p->kernel_rsp = (uint64_t)sp;
     p->user_rsp = user_rsp_now;
     p->user_rip = parent_kframe[15];
+    p->user_rflags = parent_kframe[17];
 
     {
         uint64_t *f = (uint64_t *)p->kernel_rsp;
@@ -866,6 +891,7 @@ int proc_clone_thread(uint64_t flags, uint64_t newsp,
 
     /* ~~ TLS: FS.base da thread~~ */
     p->fs_base = (flags & CLONE_SETTLS_) ? tls : par->fs_base;
+    for (int w = 0; w < 512; w++) p->fpu_state[w] = par->fpu_state[w];
 
     /* ~~ clear_tid: zera no exit pra acordar o joiner~~ */
     p->clear_tid = (flags & CLONE_CHILD_CLEARTID_) ? (volatile long *)ctid : 0;
@@ -885,12 +911,13 @@ int proc_clone_thread(uint64_t flags, uint64_t newsp,
     sp[14] = 0;                          /* RAX=0: filho "retorna" 0 */
     sp[15] = parent_kframe[15];          /* RIP de retorno (stash)   */
     sp[16] = 0x1B;                       /* CS ring3                 */
-    sp[17] = parent_kframe[16];          /* RFLAGS (stash)           */
+    sp[17] = parent_kframe[17];          /* RFLAGS (frame)           */
     sp[18] = newsp ? newsp : parent_kframe[18];
     sp[19] = 0x23;                       /* SS                       */
     p->kernel_rsp = (uint64_t)sp;
     p->user_rsp = sp[18];
     p->user_rip = sp[15];
+    p->user_rflags = sp[17];
 
     serial_puts("[clone] tid=");
     serial_puthex((uint32_t)p->pid);

@@ -143,6 +143,7 @@ void fds_close_exec(void *tab) {
 #define FD_FB    5
 #define FD_TTY   6
 #define FD_MICE  7
+#define FD_NULL  8
 
 /* ~~ device fds pro Xorg ~~
  * type 5 = /dev/fb0 (framebuffer: ioctls FBIO, mmap)
@@ -151,6 +152,7 @@ void fds_close_exec(void *tab) {
 #define FD_FB    5
 #define FD_TTY   6
 #define FD_MICE  7
+#define FD_NULL  8
 
 /* ~~ pipes (issue #52) ~~ um buffer por pipe, read/write pos separados */
 #define MAX_PIPES 8
@@ -238,7 +240,9 @@ static int str_equal(const char *a, const char *b);
 static int open_dev(const char *path) {
     if (!path || !path[0]) return -1;
     int type = -1;
-    if (str_equal(path, "/dev/fb0")) {
+    if (str_equal(path, "/dev/null")) {
+        type = FD_NULL;
+    } else if (str_equal(path, "/dev/fb0")) {
         type = FD_FB;
     } else if (str_equal(path, "/dev/input/mice")) {
         type = FD_MICE;
@@ -364,12 +368,9 @@ int vfs_stat_size(const char *name, uint32_t *size, uint8_t *attr) {
  * SYS_write e SYS_writev pra nao duplicar a logica~ */
 static int sock_push(int s, const uint8_t *buf, int count);
 static int do_write_fd(int fd, const char *buf, int count) {
-    {
-        serial_puts("[dw] fd="); serial_puthex((uint32_t)fd);
-        serial_puts(" type="); serial_puthex((uint32_t)(fd>=0&&fd<MAX_FDS&&fds[fd].used?fds[fd].type:0xEE));
-        serial_puts(" n="); serial_puthex((uint32_t)count);
-        serial_puts("\r\n");
-    }
+    /* hot path: sem debug do serial aqui (o log do Xorg inundava a porta~) */
+    if (fd >= 0 && fd < MAX_FDS && fds[fd].used && fds[fd].type == FD_NULL)
+        return count;  /* /dev/null: descarta */
     /* ~~ pipe em qualquer fd — DEPOIS de dup2(pw, 1) o stdout É o
      * pipe (Popen do Xorg depende disso!), console só se não for~~ */
     if (fd >= 0 && fd < MAX_FDS && fds[fd].used && fds[fd].type == 3) {
@@ -641,6 +642,8 @@ static int fd_readable(int fd) {
 static uint8_t trace_seen[TRACE_BITS / 8];
 static int q0_len(const char *t) { int n=0; while (t[n]) n++; return n; }
 int g_trace_window = 0;
+volatile int g_exec_return;
+uint64_t g_exec_rip, g_exec_rsp;
 void syscall_trace(uint64_t num, uint64_t rip) {
     if (g_trace_window > 0) {
         g_trace_window--;
@@ -740,6 +743,10 @@ void syscall_handler(uint64_t *regs) {
         int fd = (int)a1;
         char *buf = (char *)a2;
         int count = (int)a3;
+        if (fd >= 0 && fd < MAX_FDS && fds[fd].used && fds[fd].type == FD_NULL) {
+            ret = 0;  /* /dev/null: EOF imediato */
+            break;
+        }
         {
             extern void *fds_debug_tab(void);
             serial_puts("[rd] fd="); serial_puthex((uint32_t)fd);
@@ -926,15 +933,15 @@ void syscall_handler(uint64_t *regs) {
 
     /* ~~ Linux clone (56) ~ threads do musl! ~~
      * ATENÇÃO args: clone é identity-mapped, então o Zig NÃO move
-     * r10->rcx. Assinatura Linux: clone(flags, stack, ptid, tls,
-     * ctid) = rdi, rsi, rdx, r10, r8. No frame: regs[4],regs[3],
-     * regs[2],regs[7],regs[5]. LER DIRETO DOS REGS!~~ */
+     * r10->rcx. musl x86_64/clone.s: rdi=flags, rsi=stack, rdx=ptid,
+     * r10=ctid, r8=tls, r9=fn. No frame: regs[4], regs[3], regs[2],
+     * regs[7], regs[5], regs[6]. LER DIRETO DOS REGS~ */
     case 56: {
         uint64_t flags_ = regs[4];
         uint64_t newsp_ = regs[3];
         uint64_t ptid_  = regs[2];
-        uint64_t tls_   = regs[7];
-        uint64_t ctid_  = regs[5];
+        uint64_t ctid_  = regs[7];   /* r10 = child_tid (a4) */
+        uint64_t tls_   = regs[5];   /* r8  = tls       (a5) */
         int cpid = proc_clone_thread(flags_, newsp_, ptid_, ctid_, tls_, regs);
         ret = (cpid < 0) ? (uint64_t)-1 : (uint64_t)cpid;
         break;
@@ -1456,11 +1463,43 @@ void syscall_handler(uint64_t *regs) {
         ret = process_current_pid();
         break;
 
+    case 109:   /* setpgid(0,0) — job em background do dash */
+        ret = 0;
+        break;
+
+    case 79: { /* getcwd — o dash chama ao abrir script */
+        char *buf = (char *)a1;
+        uint64_t sz = a2;
+        pcb_t *p = process_current();
+        const char *cwd = (p && p->cwd[0]) ? p->cwd : "/";
+        uint64_t n = 0;
+        while (cwd[n]) n++;
+        if (!buf || sz < n + 1) { ret = (uint64_t)-34; break; } /* ERANGE */
+        for (uint64_t i = 0; i <= n; i++) buf[i] = cwd[i];
+        ret = n;
+        break;
+    }
+
     case SYS_getuid:
     case SYS_geteuid:
     case SYS_getgid:
     case SYS_getegid:
         ret = 0;
+        break;
+
+    /* ~~ setuid/setgid/setreuid/setregid (Linux 105/106/113/114) ~~
+     * O xterm chama setuid(getuid()) antes de abrir o pty; com o default
+     * devolvendo -1 ele imprime "unable to reset uid" e sai com exit(1).
+     * O TipOS é single-user (getuid/getgid sempre 0), então aceitar 0
+     * e o valor atual é suficiente; qualquer outro uid é rejeitado. */
+    case 105:   /* setuid */
+    case 106:   /* setgid */
+    case 113:   /* setreuid */
+    case 114:   /* setregid */
+        {
+            uint32_t want = (uint32_t)a1;
+            ret = (want == 0) ? 0 : -1;
+        }
         break;
 
     case SYS_ioctl: {
@@ -2044,8 +2083,18 @@ void syscall_handler(uint64_t *regs) {
         }
 
         /* 4. PML4 novo + U/S nos segmentos (receita do cmd_exec)~ */
-        uint64_t child_pml4 = clone_identity_tables();
+        /* ~~ Usa a PML4 ATUAL: clone_identity_tables() aloca as proprias
+         * tabelas em VA alto que o novo CR3 nao enxerga (so copia PDEs
+         * huge de memoria baixa) — trocar CR3 aqui dava triple fault
+         * antes de qualquer syscall do novo binario. O kernel ja esta
+         * mapeado na PML4 atual; carregar o ELF nela e deixar o CR3
+         * quieto e caminho que funciona. */
+        pcb_t *_me0 = process_current();
+        uint64_t child_pml4 = _me0 ? _me0->pml4 : pml4_get_current();
         if (!child_pml4) { kfree(buf); ret = -1; break; }
+        /* ~~ garante que CR3 seja exatamente a PML4 do processo: o loader
+         * escreve tabelas nela e o iretq do syscall retorna com esse CR3. */
+        __asm__ volatile("mov %0, %%cr3" :: "r"(child_pml4) : "memory");
         Elf64_Ehdr *ehdr = (Elf64_Ehdr *)buf;
         uint64_t elf_base = (ehdr->e_type == 3) ? elf64_pie_base() : 0;
         uint64_t elf_phdr = 0, elf_bss_end = 0;
@@ -2085,22 +2134,24 @@ void syscall_handler(uint64_t *regs) {
         /* 5. stack novo mapeado U/S no pml4 NOVO~ */
         void *ustack = kmalloc(EXECVE_STACK_SIZE);
         if (!ustack) { pml4_destroy(child_pml4); ret = -1; break; }
-        for (uint64_t va = ((uint64_t)ustack) & ~0x1FFFFFULL;
-             va < (uint64_t)ustack + EXECVE_STACK_SIZE; va += 0x200000)
-            pml4_add_user(child_pml4, va);
+        /* ~~ U/S precisa chegar ao PTE de 4 KB: a identidade do kernel
+         * em memoria baixa e supervisor. O pool exclusivo de tabelas
+         * garante que o split nao falhe por falta de frame. */
+        for (uint64_t va = ((uint64_t)ustack) & ~0xFFFULL;
+             va < ((uint64_t)ustack) + EXECVE_STACK_SIZE + 0x1000; va += 0x1000)
+            pml4_add_user_4kb(child_pml4, va);
 
         /* 6. PCB: pml4/break novos, fds >= 3 fecham (POSIX execve)~ */
-        uint64_t old_pml4 = 0;
         if (me) {
-            old_pml4 = me->pml4;
-            me->pml4 = child_pml4;
             if (elf_bss_end) me->program_break = elf_bss_end;
             me->fs_base = 0;
+            /* ~~ novo _start da musl chama ARCH_SET_FS do zero: nao
+             * pode herdar o FS.base do binario anterior ~~ */
+            __asm__ volatile("wrmsr" :: "c"(0xC0000100), "a"(0), "d"(0));
         }
         for (int fd = 3; fd < MAX_FDS; fd++) fds[fd].used = 0;
 
-        /* 7. CR3 JÁ — kernel stack é identity em todo PML4~ */
-        __asm__ volatile("mov %0, %%cr3" :: "r"(child_pml4) : "memory");
+        /* 7. Sem troca de CR3: a PML4 ja e a do processo. */
 
         /* 8. pilha Linux nova (via CR3 novo!)~ */
         uint64_t newtop = (uint64_t)ustack + EXECVE_STACK_SIZE;
@@ -2108,8 +2159,6 @@ void syscall_handler(uint64_t *regs) {
                                                   elf_phdr, ehdr->e_phentsize,
                                                   ehdr->e_phnum, elf_base,
                                                   kargv, kargc, kenvp, kenvc);
-        if (old_pml4) pml4_destroy(old_pml4);
-
         /* 9. reescreve o kframe: iretq pula pro ELF novo!~ */
         for (int i = 1; i < 15; i++) regs[i] = 0;
         regs[14] = 0;
@@ -2118,6 +2167,20 @@ void syscall_handler(uint64_t *regs) {
         regs[17] = 0x202;
         regs[18] = newrsp;
         regs[19] = 0x23;
+        {
+            /* PCB tambem precisa refletir a nova imagem: o
+             * context_switch usa user_rsp/user_rip/user_rflags
+             * quando a syscall bloqueia e o processo volta. */
+            pcb_t *me_exec = process_current();
+            if (me_exec) {
+                me_exec->user_rsp = newrsp;
+                me_exec->user_rip = (uint64_t)entry;
+                me_exec->user_rflags = 0x202;
+            }
+        }
+        g_exec_rip = (uint64_t)entry;
+        g_exec_rsp = newrsp;
+        g_exec_return = 1;
         serial_puts("[execve] ok: "); serial_puts(kpath); serial_puts("\r\n");
         ret = 0;
         break;
@@ -2156,7 +2219,13 @@ void syscall_handler(uint64_t *regs) {
         uint8_t *buf = kmalloc(fsize + 1);
         if (!buf) { ret = -1; break; }
         if (fat32_read_file(fname, buf, fsize) < 0) { kfree(buf); ret = -1; break; }
-        uint64_t child_pml4 = clone_identity_tables();
+        /* ~~ Usa a PML4 ATUAL: clone_identity_tables() aloca as proprias
+         * tabelas em VA alto que o novo CR3 nao enxerga (so copia PDEs
+         * huge de memoria baixa) — trocar CR3 aqui dava triple fault
+         * antes de qualquer syscall do novo binario. O kernel ja esta
+         * mapeado na PML4 atual; carregar o ELF nela e deixar o CR3
+         * quieto e caminho que funciona. */
+        uint64_t child_pml4 = pml4_get_current();
         if (!child_pml4) { kfree(buf); ret = -1; break; }
 
         /* ~~ ELF vs Mach-O: dois jeitos de ser um binary ~~
@@ -2505,9 +2574,16 @@ void syscall_handler(uint64_t *regs) {
         ret = process_current_pid();
         break;
 
-    case SYS_set_tid_address:
+    case SYS_set_tid_address: {
+        /* set_tid_address(2): registra onde o kernel deve zerar o tid
+         * quando a thread sair (clear_child_tid). A musl usa isso no
+         * caminho de pthread_create. */
+        pcb_t *cur_tid = process_current();
+        if (cur_tid && a1)
+            cur_tid->clear_tid = (volatile long *)(uintptr_t)a1;
         ret = process_current_pid();
         break;
+    }
 
     /* ~~ threads e sinais (issue #50) ~~
      * weston/Xorg usam pthread (libwayland) e sinais pra encerrar.
@@ -2634,14 +2710,20 @@ void syscall_handler(uint64_t *regs) {
         break;
     }
 
-    /* ~~ Linux nanosleep (234) ~ "Dorme um pouquinho!" ~~
-     * Só retorna 0 — sem sleep real nesse stub~
-     * (dormir é pra fracos, a gente só finge que dormiu~
-     *  igual quando você diz que vai dormir cedo e fica
-     *  vendo video até as 3 da manhã~ hihi) */
-    case SYS_nanosleep:
+    /* ~~ Linux nanosleep (234) ~ sleep real baseado no tick do PIT ~~
+     * A musl chama clock_nanosleep(230), mas um sleep minimalista pode
+     * chamar nanosleep(35) direto — mapeado pra 234 no dispatcher.
+     * Faz yield enquanto o tick nao chega: o timer continua correndo
+     * tanto em ring 0 quanto em ring 3 (ver pit.c). */
+    case SYS_nanosleep: {
+        const struct { long tv_sec; long tv_nsec; } *rq = (const void *)a1;
+        if (!rq) { ret = -1; break; }
+        uint64_t ns = (uint64_t)rq->tv_sec * 1000000000ULL + (uint64_t)rq->tv_nsec;
+        uint64_t target = timer_ticks + (ns + 9999999ULL) / 10000000ULL; /* 100 Hz */
+        while ((int64_t)(timer_ticks - target) < 0) proc_yield();
         ret = 0;
         break;
+    }
 
     /* ~~ Linux uname (63) ~ "Quem sou eu?" ~~
      * Preenche struct utsname com identidade do sistema.
@@ -2778,11 +2860,21 @@ void syscall_handler(uint64_t *regs) {
         int arg = (int)a3;
         if (fd < 0 || fd >= MAX_FDS) { ret = -1; break; }
         switch (cmd) {
+        case 0: { /* F_DUPFD — o dash usa ao redirecionar script */
+            int nfd = fd;
+            while (nfd < MAX_FDS && fds[nfd].used) nfd++;
+            if (nfd >= MAX_FDS) { ret = -1; break; }
+            fds[nfd] = fds[fd];
+            ret = nfd;
+            break;
+        }
         case 1: /* F_GETFD */ ret = fds[fd].flags & O_CLOEXEC ? 1 : 0; break;
         case 2: /* F_SETFD */ fds[fd].flags = (fds[fd].flags & ~O_CLOEXEC) | (arg & O_CLOEXEC); ret = 0; break;
         case 3: /* F_GETFL */ ret = fds[fd].flags; break;
         case 4: /* F_SETFL */ fds[fd].flags = arg; ret = 0; break;
-        default: ret = -1; break;
+        /* ~~ shell moderno pergunta F_GETLK/F_SETLK/F_GETPIPE_SZ etc.
+         * sem locks de verdade no TipOS: aceita e responde neutro. */
+        default: ret = 0; break;
         }
         break;
     }
@@ -2970,6 +3062,20 @@ void syscall_handler(uint64_t *regs) {
         if (socks[srv].npending >= SOCK_QUEUE) { ret = -1; break; }
         socks[s].peer = srv;
         socks[srv].pending[socks[srv].npending++] = s;
+        /* ~~ Xlib conecta no socket abstrato (sun_path[0]==0) enquanto
+         * o Xorg escuta no socket de filesystem /tmp/.X11-unix/X0.
+         * Os dois sao sockets LISTEN distintos no nosso AF_UNIX em
+         * memoria — propagar a conexao pendente pra TODOS os sockets
+         * em LISTEN faz o poll() do Xorg ver POLLIN no fd que ele
+         * realmente observa, independente de qual bind ele escolheu. */
+        for (int k = 0; k < MAX_SOCKS; k++) {
+            if (k == srv || !socks[k].used || !socks[k].listening) continue;
+            if (socks[k].npending >= SOCK_QUEUE) continue;
+            int dup = 0;
+            for (int q = 0; q < socks[k].npending; q++)
+                if (socks[k].pending[q] == s) { dup = 1; break; }
+            if (!dup) socks[k].pending[socks[k].npending++] = s;
+        }
         ret = 0;
         break;
     }

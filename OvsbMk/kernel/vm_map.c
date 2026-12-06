@@ -120,8 +120,11 @@ int vm_map_find(vm_map_t *map, vm_object_t *obj, uint64_t offset,
     if (candidate < map->min_offset) candidate = map->min_offset;
     candidate = (candidate + 0xFFF) & ~0xFFFULL;
 
+    /* ~~ ate 0x7FFFF000 cabem ~255 blocos de 1MB a partir de 0x70000000;
+     * o limite antigo de 100 fazia o Xorg estourar ao pedir a fila de
+     * eventos depois de ~100 mmap de 64KB~ */
     int tries = 0;
-    while (candidate + size <= map->max_offset && tries < 100) {
+    while (candidate + size <= map->max_offset && tries < 1024) {
         if (!overlap(map, candidate, candidate + size))
             goto found;
         candidate += 0x100000;

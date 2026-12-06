@@ -31,6 +31,7 @@ extern void *elf64_load_at(unsigned char *data, unsigned int len, uint64_t pml4,
 static uint64_t dyn_interp_entry = 0;
 static int dyn_is_dynamic = 0;
 #include "serial.h"
+#include "pit.h"
 #include "../lib/gui/vesa.h"
 #include "../fs/fat32.h"
 #include <stdint.h>
@@ -331,12 +332,13 @@ static void cmd_exec(const char *args) {
                 uint64_t *kframe = (uint64_t *)pcb_table[i].kernel_rsp;
                 /* ~~ Ambiente minimo: DISPLAY=:0 pro FVWM achar o
                  * servidor X~ (o musl le da area envp da pilha)~~ */
-                static char *exec_env[] = { "DISPLAY=:0", "PATH=/bin", "LD_LIBRARY_PATH=/lib" };
+                static char *exec_env[] = { "DISPLAY=:0", "PATH=/bin", "LD_LIBRARY_PATH=/lib",
+                                            "HOME=/home/user", "SHELL=/bin/sh" };
                 uint64_t atbase = dyn_is_dynamic ? dyn_interp_entry : elf_base;
                 kframe[18] = setup_linux_user_stack(&pcb_table[i], kframe[18],
                                                      main_phdr_addr, elf_phent, elf_phnum,
                                                      atbase, argv, argc,
-                                                     exec_env, 0); /* TESTE A/B: sem envp */
+                                                     exec_env, 5);
                 /* ~~ debug: dump dos primeiros qwords da user stack ~~ */
                 if (dyn_is_dynamic) {
                     uint64_t *usp = (uint64_t *)kframe[18];
@@ -388,6 +390,7 @@ static void cmd_exec(const char *args) {
                     }
             }
             proc_yield();
+            serial_puts("[bg] shell voltou do yield\r\n");
             return;
         }
         process_switch_to(pid);
@@ -550,15 +553,73 @@ static int strieq(const char *a, const char *b, int n) {
     return 1;
 }
 
+/* ~~ boot.conf ~ sequencia de init da userland lida da rootfs ~~
+ * Cada linha e um comando `exec` (com argumentos e '&' opcional).
+ * Linhas "@delay N" esperam N ms — usadas entre Xorg e os clientes X.
+ * Devolve 1 se executou algo, 0 se nao achou o arquivo~ */
+static int shell_boot_script(void) {
+    const char *path = "/etc/boot.conf";
+    uint32_t size = 0;
+    uint8_t attr = 0;
+    if (vfs_stat_size(path, &size, &attr) < 0 || size == 0 || size > 4096) return 0;
+    serial_puts("[boot] conf size="); serial_puthex(size); serial_puts("\r\n");
+
+    uint8_t *buf = kmalloc(size + 1);
+    if (!buf) return 0;
+    int got = vfs_read_file(path, buf, size);
+    serial_puts("[boot] read="); serial_puthex((uint32_t)got); serial_puts("\r\n");
+    if (got <= 0) { kfree(buf); return 0; }
+    buf[size] = '\0';
+
+    int ran = 0;
+    char *line = (char *)buf;
+    while (*line) {
+        char *end = line;
+        while (*end && *end != '\n') end++;
+        int more = (*end != '\0');
+        if (more) *end = '\0';
+        while (*line == ' ' || *line == '\t' || *line == '\r') line++;
+        if (*line && *line != '#') {
+            serial_puts("[boot] linha: "); serial_puts(line); serial_puts("\r\n");
+            int is_delay = 1;
+            const char *d = "@delay";
+            for (int i = 0; d[i]; i++) if (line[i] != d[i]) { is_delay = 0; break; }
+            if (is_delay) {
+                int ms = 0;
+                const char *q = line + 6;
+                while (*q == ' ') q++;
+                while (*q >= '0' && *q <= '9') { ms = ms * 10 + (*q - '0'); q++; }
+                if (ms > 0) sleep_ms((uint64_t)ms);
+            } else {
+                cmd_exec(line);
+                ran++;
+            }
+        }
+        if (!more) break;
+        line = end + 1;
+    }
+    kfree(buf);
+    return ran;
+}
+
 /* ~~ Inicializando~~ torce pra não dar panic! */
 /* ~ essa demorou pra debugar, respeita ~ */
 void shell_init(void) {
+    uint32_t sz_init = 0;
+    uint8_t attr_init = 0;
     cmd_pos = 0;
     console_write("OvsbMkM Kernel Console\n");
-    /* First test Linux ELF compatibility */
-    cmd_exec("/bin/HELLO");
-    /* Then try the terminal test (threads/sinais) */
-    cmd_exec("/bin/TTEST");
+    /* ~~ init da userland manda na sequencia de boot; o kernel so
+     * executa o script e volta ao prompt. Sem parse de boot.conf
+     * nem delays escritos em C aqui dentro. ~~ */
+    if (vfs_stat_size("/etc/init", &sz_init, &attr_init) < 0 || sz_init == 0) {
+        if (!shell_boot_script()) {
+            cmd_exec("/bin/HELLO");
+            cmd_exec("/bin/TTEST");
+        }
+    } else {
+        cmd_exec("/bin/sh /etc/init &");
+    }
     /* ~~ cwd fake sob ext2 — os paths de exec são absolutos~~ */
     /* TIPOS-TEST: DISP desligado pra liberar o framebuffer pro Xorg.
      * Reverter antes de mergear: cmd_exec("DISP"); */

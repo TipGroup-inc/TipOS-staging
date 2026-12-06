@@ -67,9 +67,11 @@ S_R15    equ 0x88
 ;  O wrmsr tava carregando o PONTEIRO vm_map como TLS do musl~
 ;  e o %fs:0 do filho do fork lia lixo → RDX=0 → PF@0x98! kyun~)
 FS_BASE  equ 0xB8
+FPU_STATE equ 0x1E0     ; pcb->fpu_state (fxsave, 512 bytes, 16-byte aligned)
 IN_KERN  equ 0x1C8      ; ~~ pcb->in_kern: bloqueio dentro de syscall~~
 
 global context_switch_kern
+extern g_resumed_pcb
 context_switch_kern:
     ; ♥ context_switch_kern(cur=rdi, next=rsi) ~ troca DENTRO de syscall~
     ; Chamado do C (schedule) quando o processo ATUAL bloqueou no meio
@@ -91,6 +93,16 @@ context_switch_kern:
     mov [rdi + S_R13], r13
     mov [rdi + S_R14], r14
     mov [rdi + S_R15], r15
+    fxsave [rdi + FPU_STATE]      ; XMM0-15 + MXCSR por processo
+
+    ; ~~ FS.base (TLS do musl) tambem precisa sobreviver ao bloqueio
+    ; dentro de syscall — sem isso o __errno_location do proximo
+    ; processo volta apontando pro TLS do processo anterior ~~
+    mov ecx, 0xC0000100
+    rdmsr
+    shl rdx, 32
+    or rax, rdx
+    mov [rdi + FS_BASE], rax
 
     ; ~~ restore: depende de COMO o next foi salvo!~~
     cmp dword [rsi + IN_KERN], 0
@@ -106,6 +118,12 @@ context_switch_kern:
     mov rax, [rsi + RSP0]
     mov [tss + 4], rax
     mov [current_rsp0], rax
+    fxrstor [rsi + FPU_STATE]     ; XMM0-15 + MXCSR do next
+    mov rax, [rsi + FS_BASE]      ; FS.base do next (TLS do musl)
+    mov rcx, 0xC0000100
+    mov rdx, rax
+    shr rdx, 32
+    wrmsr
     mov rbx, [rsi + S_RBX]
     mov rbp, [rsi + S_RBP]
     mov r12, [rsi + S_R12]
@@ -136,6 +154,8 @@ context_switch_kern:
 
 .do_resume_kern:
 .restore_in_kern:
+    ; quem esta acordando (para o C reapontar kernel_rsp ao trapframe)
+    mov [g_resumed_pcb], rsi
     mov dx, 0x3F8
     mov al, '<'
     out dx, al
@@ -151,6 +171,12 @@ context_switch_kern:
     mov rax, [rsi + RSP0]
     mov [tss + 4], rax
     mov [current_rsp0], rax
+    fxrstor [rsi + FPU_STATE]     ; XMM0-15 + MXCSR do next
+    mov rax, [rsi + FS_BASE]      ; FS.base do next (TLS do musl)
+    mov rcx, 0xC0000100
+    mov rdx, rax
+    shr rdx, 32
+    wrmsr
     mov rbx, [rsi + S_RBX]
     mov rbp, [rsi + S_RBP]
     mov r12, [rsi + S_R12]
@@ -188,6 +214,7 @@ context_switch:
     mov [rdi + S_R13], r13
     mov [rdi + S_R14], r14
     mov [rdi + S_R15], r15
+    fxsave [rdi + FPU_STATE]      ; XMM0-15 + MXCSR por processo
 
     ; Save FS.base (MSR 0xC0000100) — pra TLS do usuário~
     mov ecx, 0xC0000100      ; MSR_FS_BASE — o "endereço" magico~
@@ -215,7 +242,8 @@ context_switch:
     mov [tss + 4], rax             ;    TSS[4] = RSP0 no formato IA32e TSS~
 
     ; 3a. Atualiza current_rsp0 (pra 'syscall' instruction) ~
-    mov [current_rsp0], rax        ;    syscall_entry usa xchg com essa variável~
+    mov [current_rsp0], rax        ; syscall_entry usa xchg com essa variável
+    fxrstor [rsi + FPU_STATE]     ; XMM0-15 + MXCSR do next
 
     ; 3b. Restaura FS.base (MSR 0xC0000100) — TLS do usuário~
     mov rax, [rsi + FS_BASE]       ;    carrega FS_BASE salvo do next processo~

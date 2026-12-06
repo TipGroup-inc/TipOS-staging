@@ -33,6 +33,13 @@ else
     echo "AVISO: build/dash ausente — rode tools/build-dash.sh" >&2
 fi
 
+# ~~ sleep usado pelo /etc/init (nanosleep real no kernel) ~~
+if [ -f "$BUILD/sleep" ]; then
+    install -m 755 "$BUILD/sleep" "$STAGE/bin/sleep"
+else
+    echo "AVISO: build/sleep ausente — rode tools/build-sleep.sh" >&2
+fi
+
 # ~~ binarios Mach-O da userland nativa (graphy etc.) ~~
 shopt -s nullglob
 for f in "$BUILD"/userland/*.macho; do
@@ -75,11 +82,19 @@ VERSION=X11-FHS-1.0
 HOME_LAYOUT=unified-no-usr
 EOF
 
-# ~~ overlay opcional: binarios e dados do Xorg vindos da maquina de build ~~
+# ~~ runtime X11 EMBUTIDO no repositório (assets/x11-runtime.tar.gz) ~~
+# Contém os 4 executáveis (XORG, FVWM, XTERM, xkbcomp), fontes, XKB,
+# xorg.conf e libs/headers. Nenhuma cópia manual do pendrive é necessária.
+RUNTIME_ARCHIVE="$ROOT/assets/x11-runtime.tar.gz"
+if [ -f "$RUNTIME_ARCHIVE" ]; then
+    tar xzf "$RUNTIME_ARCHIVE" -C "$STAGE"
+fi
+
+# ~~ overlay local opcional: substitui/estende o runtime embutido ~~
 if [ -d "$ROOT/rootfs-extra" ]; then
     cp -a "$ROOT/rootfs-extra/." "$STAGE/"
-    rm -f "$STAGE/README.md"   # doc do overlay nao faz parte da FHS
 fi
+rm -f "$STAGE/README.md"   # doc do overlay nao faz parte da FHS
 
 # ~~ imagem ext2: o VFS do kernel prefere ext2 e exige blocos de 1024 ~~
 rm -f "$IMG"

@@ -25,13 +25,21 @@ volatile int need_sched = 0;
 
 /* ~~ Vai tratar esse evento~ se prepara pro caos! */
 /* ~ simples mas essencial, n mexe sem saber oq ta fazendo */
-void timer_tick_handler(void) {
+/* Conta o tick e da o EOI — segura chamar de ring 0 (nao agenda). */
+void timer_tick_account(void) {
     timer_ticks++;
     outb(0x20, 0x20);
-    /* ~~ Agenda FORA da interrupção: o kernel_main chama schedule()~
-     * (trocar de contexto DENTRO do irq0 abandonava o frame e o
-     *  kernel voltava com IF=0 / estado pela metade~ rssrsrs) */
-    need_sched = 1;
+}
+
+void timer_tick_handler(void) {
+    timer_tick_account();
+    /* ~~ owner do tick: o handler asm so chama esta funcao quando veio
+     * de ring 3 (CS.RPL=3) e ja deixou RBX apontando pro bloco
+     * 15 regs + 5 iretq. O context_switch le RBX pra salvar o estado
+     * do usuario. Se so marcar need_sched aqui, nada acorda o shell:
+     * o loop que checa a flag vive na pilha do PID0, suspenso dentro
+     * do shell_boot_script() enquanto o Xorg roda em background. */
+    schedule();
 }
 
 /* ~~ Inicializando~~ torce pra não dar panic! */
