@@ -78,20 +78,28 @@ test-symlinks:
 test-elf-boot:
 	bash tools/test-elf-boot.sh
 
+# RAM do desktop: 1 GiB NÃO é luxo, baka~ >_<
+# Os ELFs do userland têm segmentos PT_LOAD em endereços altos fixos
+# (st 0x20000000, fvwm 0x32000000, FvwmIconMan 0x33000000, FvwmPager
+# 0x35000000, ~0x354908e0 no fim). Com menos de ~896 MB o loader
+# escreve em RAM que não existe, X/fvwm/st somem sem erro e sobra só
+# o cursor do X na tela. Documentado em docs/desktop-requirements.md.
+RUN_RAM ?= 1024M
+
 # run: QEMU com VGA std
 run: all disk.img
-	qemu-system-x86_64 -vga std -boot order=d -cdrom $(ISO) -m 512M -serial stdio \
+	qemu-system-x86_64 -vga std -boot order=d -cdrom $(ISO) -m $(RUN_RAM) -serial stdio \
 		-drive file=disk.img,format=raw,index=0 
 
 # run-curses: QEMU em modo texto
 run-curses: all disk.img
-	qemu-system-x86_64 -boot order=d -cdrom $(ISO) -m 512M -display curses \
+	qemu-system-x86_64 -boot order=d -cdrom $(ISO) -m $(RUN_RAM) -display curses \
 		-drive file=disk.img,format=raw,index=0
 
 # run-test: headless — log serial dentro do repositório (build/boot.log)
 run-test: all disk.img
 	mkdir -p build
-	qemu-system-x86_64 -boot order=d -cdrom $(ISO) -m 512M -no-reboot \
+	qemu-system-x86_64 -boot order=d -cdrom $(ISO) -m $(RUN_RAM) -no-reboot \
 		-drive file=disk.img,format=raw,index=0 \
 		-serial file:build/boot.log -display none
 

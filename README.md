@@ -44,7 +44,7 @@ dispositivos de entrada.
 make all                  # kernel.elf → TipOS.iso
 make disk.img             # FAT32 64MB (cria se não existir)
 make userland             # compila + instala userland no disco (precisa de ../disp e ../term clonados)
-make run                  # QEMU (512MB, VGA std, serial stdio)
+make run                  # QEMU (1024MB, VGA std, serial stdio)
 
 # Ou passo a passo
 make kernel               # só kernel.elf
@@ -52,9 +52,18 @@ make iso                  # só ISO
 make run-curses           # QEMU modo texto (sem X11)
 make run-test             # headless, log em build/boot.log
 
-# QEMU manual
-qemu-system-x86_64 -cdrom TipOS.iso -drive file=disk.img,format=raw,index=0 -m 512M
+# QEMU manual (a RAM é requisito, ver abaixo!)
+qemu-system-x86_64 -cdrom TipOS.iso -drive file=disk.img,format=raw,index=0 -m 1024M
 ```
+
+> **Requisitos do desktop (RAM):** o userland do X/fvwm/st foi linkado em
+> endereços fixos altos (FvwmPager termina em ~0x354908e0). Com **menos
+> de ~896 MiB** o loader escreve em RAM inexistente, o fvwm/st não
+> carregam e sobra só o cursor do X na tela (a "tela verde" é o test
+> pattern do kernel). Use `-m 1024M` (padrão do `RUN_RAM` no Makefile).
+> O kernel avisa no serial `Fase 4 ~ RAM: ... ~ POUCA!` quando detecta
+> menos que isso. Diagnóstico completo em
+> [`docs/desktop-requirements.md`](docs/desktop-requirements.md), kyun~
 
 > **Kernel Rust (OvsbK):** `make kernel` compila `OvsbK/` com cargo no
 > target `x86_64-unknown-none`. O initramfs do kernel vem de

@@ -156,6 +156,43 @@ fn serial_write_i32(value: i32) {
     }
 }
 
+/// Le a tag de memoria basica (tipo 4) da lista Multiboot2 e devolve
+/// o total em MiB. Retorna 0 se a tag nao existir.
+///
+/// Por que isso importa: os ELFs do userland do desktop têm PT_LOAD
+/// em endereços fixos altos (st 0x20000000, fvwm 0x32000000,
+/// FvwmIconMan 0x33000000, FvwmPager 0x35000000). Com menos RAM que
+/// o maior endereço, o loader escreve em física inexistente e o
+/// programa some sem erro — sobram só o cursor do X e a tela do
+/// kernel. Ver docs/desktop-requirements.md.
+fn multiboot_ram_mib(mb_info: usize) -> usize {
+    if mb_info < 4096 {
+        return 0;
+    }
+    unsafe {
+        let total = *(mb_info as *const u32) as usize;
+        if total < 8 || total > 65536 {
+            return 0;
+        }
+        let mut off = 8usize;
+        while off + 8 <= total {
+            let ty = *(mb_info as *const u32).add(off / 4);
+            let size = *(mb_info as *const u32).add(off / 4 + 1) as usize;
+            if ty == 0 || size < 8 {
+                break;
+            }
+            if ty == 4 && size >= 16 {
+                let base = mb_info + off;
+                let lower = *(base as *const u32).add(2) as usize;
+                let upper = *(base as *const u32).add(3) as usize;
+                return (lower + upper) / 1024;
+            }
+            off += (size + 7) & !7;
+        }
+    }
+    0
+}
+
 /// Abre a COM1 para o protocolo interno do boot.asm (`extern serial_putchar`).
 /// Chamado com o byte ASCII em `edi` antes de kmain (markers 'B'/'K').
 /// Outb puro (sem init): funciona tambem em modo 32-bit, antes do Long Mode.
@@ -253,6 +290,24 @@ pub extern "C" fn kmain(_magic: u32, mb_info: u32) -> ! {
         if vesa_rc == 0 {
             drivers::vesa::draw_test_pattern();
             serial_write_str("Fase 4 ~ fb test pattern OK, kyun!\n");
+        }
+
+        // Requisito de RAM do desktop: o FvwmPager termina em
+        // ~0x354908e0, então precisa de pelo menos ~896 MiB de RAM
+        // física. Abaixo disso o fvwm/st nem carregam e a tela fica
+        // só com o cursor do X. Avisa no serial em vez de falhar mudo.
+        let ram_mib = multiboot_ram_mib(mb_info as usize);
+        if ram_mib != 0 {
+            serial_write_str("Fase 4 ~ RAM: ");
+            serial_write_num(ram_mib);
+            serial_write_str(" MiB");
+            // 895 e nao 896: a tag de memoria nao conta o primeiro MiB,
+            // entao QEMU -m 896M aparece aqui como 895 MiB (e funciona).
+            if ram_mib < 895 {
+                serial_write_str(" ~ POUCA! fvwm/st pedem -m 896M+, baka~ >_<\n");
+            } else {
+                serial_write_str(" ~ ok, cabe o desktop, kyun!\n");
+            }
         }
 
         // Processo de teste em Ring 3 (write + EFAULT + yield + syscall Linux + exit).
