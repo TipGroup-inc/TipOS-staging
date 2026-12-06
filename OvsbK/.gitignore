@@ -1,0 +1,7 @@
+# Build / gerados (nao versionar)
+/target/
+/build/
+*.o
+*.elf
+*.log
+*.iso

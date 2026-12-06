@@ -1,6 +1,7 @@
 # TipOS v0.7.6.0
 
-Sistema operacional x86-64 com kernel OvsbMk, libc própria, compositor gráfico,
+Sistema operacional x86-64 com kernel **OvsbK em Rust** (o antigo OvsbMk
+C/Zig fica guardado como legado~), libc própria, compositor gráfico,
 editor TUI e suporte a execução de binários **musl-linked static PIE ELF**
 (Linux x86-64 compat) — incluindo o **Xorg 21.1.13**, que inicializa como
 servidor gráfico: carrega keymap XKB, cria pipes de comunicação e consome
@@ -8,7 +9,8 @@ dispositivos de entrada.
 
 ```
 /
-├── OvsbMk/          ─── KERNEL (ring 0)     ─── C + ASM + Zig
+├── OvsbK/           ─── KERNEL (ring 0)     ─── Rust puro (no_std)
+├── OvsbMk/          ─── kernel legado       ─── C + ASM + Zig (só descanso~)
 └── src/userland/    ─── Userland (ring 3)   ─── C freestanding
 ```
 
@@ -53,6 +55,12 @@ make run-test             # headless, log em /tmp/tipos-boot.log
 # QEMU manual
 qemu-system-x86_64 -cdrom TipOS.iso -drive file=disk.img,format=raw,index=0 -m 512M
 ```
+
+> **Kernel Rust (OvsbK):** `make kernel` compila `OvsbK/` com cargo no
+> target `x86_64-unknown-none`. O initramfs do kernel vem de
+> `OVSB_OS_ROOT` (userland do OvsbOs); sem ele o build usa o modo stub,
+> o kernel boota até a Fase 5 e avisa `shell ELF: FALHA` — o `/bin/shell`
+> Linux/musl ainda não existe no TipOS, baka~ >_<
 
 ## Shell (MkM>)
 

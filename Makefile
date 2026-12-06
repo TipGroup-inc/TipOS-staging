@@ -1,10 +1,12 @@
 # moe moe kyun <3
-# Makefile raiz do TipOS
-# Kernel: delega pro OvsbMk/ (Makefile interno).
+# Makefile raiz do TipOS ~ agora com o kernel em Rust, hihi!
+# Kernel: delega pro OvsbK/ (Rust puro, Makefile interno).
+# O OvsbMk/ C+Zig fica guardado como legado, baka~ (não some, só descansa).
 # Userland: compila .c → .macho → mcopy pro disk.img.
 
 # Variáveis de caminho
-KERNEL_DIR := OvsbMk
+KERNEL_DIR := OvsbK
+LEGACY_KERNEL_DIR := OvsbMk
 ISO        := TipOS.iso
 
 # Metas que sempre executam
@@ -18,11 +20,12 @@ FORCE:
 # all: kernel + ISO
 all: kernel iso
 
-# kernel: compila o kernel
+# kernel: compila o kernel Rust do OvsbK ~ cargo build, kyun!
 kernel:
 	$(MAKE) -C $(KERNEL_DIR)
 
-# iso: gera ISO bootável
+# iso: gera ISO bootável com o kernel.elf do OvsbK
+# (o diretório iso/ do OvsbK já tem o grub.cfg fofinho, hihi~)
 iso: kernel
 	cp $(KERNEL_DIR)/build/kernel.elf $(KERNEL_DIR)/iso/boot/kernel.elf
 	grub-mkrescue -o $(ISO) $(KERNEL_DIR)/iso 2>/dev/null || true
@@ -62,12 +65,14 @@ run-curses: all disk.img
 
 # run-test: headless — log serial dentro do repositório (build/boot.log)
 run-test: all disk.img
+	mkdir -p build
 	qemu-system-x86_64 -boot order=d -cdrom $(ISO) -m 512M -no-reboot \
 		-drive file=disk.img,format=raw,index=0 \
 		-serial file:build/boot.log -display none
 
-# clean: limpa build
+# clean: limpa build do kernel novo e do legado também, baka~ >_<
 clean:
 	$(MAKE) -C $(KERNEL_DIR) clean
+	$(MAKE) -C $(LEGACY_KERNEL_DIR) clean 2>/dev/null || true
 	rm -f $(ISO) disk.img
 	rm -rf build/

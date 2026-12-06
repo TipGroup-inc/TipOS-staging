@@ -1,0 +1,31 @@
+[package]
+name = "ovsbos-orra"
+version = "0.1.2"
+edition = "2021"
+description = "OvsbOS ORRA - reescrita do kernel em Rust (migrando de Zig/C)"
+
+# Kernel unico em Rust: src/kernel/main.rs (no_std, no_main).
+# O bootstrap assembly (src/boot/boot.asm) e montado no build.rs e linkado
+# com o linker script src/boot/linker.ld (ver .cargo/config.toml).
+[[bin]]
+name = "ovsbos-orra"
+path = "src/kernel/main.rs"
+
+[dependencies]
+# Registradores, GDT/IDT, CR3 e paginacao (fases futuras).
+# default-features desligado: a feature "nightly" do padrao ativa
+# abi_x86_interrupt, que exige rustc nightly.
+x86_64 = { version = "0.15", default-features = false, features = ["instructions"] }
+# Mutex/Once para estado global (driver serial, free-list, etc).
+spin = "0.9"
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+
+# x86_64/spin ainda nao usados na base (Hello World); entram nas fases
+# de memoria/paginacao e estado global - mantidos por antecipacao.
+[lints.cargo]
+unused_dependencies = "allow"

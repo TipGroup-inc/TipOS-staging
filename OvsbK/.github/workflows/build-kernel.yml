@@ -1,0 +1,48 @@
+# OvsbK — Build do kernel no GitHub Actions
+#
+# Compila o kernel Rust (cargo check + cargo build) e entrega o
+# kernel.elf como artefato do run. A ISO completa (com userland)
+# e gerada pelo repositorio OvsbOs ("Build ISO").
+#
+# O build sozinho usa o modo stub do initramfs (ver build.rs):
+# sem userland, o initramfs fica vazio — o objetivo aqui e
+# validar que o kernel compila.
+
+name: Build kernel
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [orra, main]
+
+jobs:
+  build-kernel:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Instalar dependências do host
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nasm
+
+      - name: Instalar Rust (stable + target bare-metal)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-none
+
+      - name: Check + build do kernel
+        run: |
+          make check
+          make
+          ls -lh build/kernel.elf
+          file build/kernel.elf
+
+      - name: Publicar kernel.elf como artefato do run
+        uses: actions/upload-artifact@v4
+        with:
+          name: ovsbk-kernel-elf
+          path: build/kernel.elf
+          if-no-files-found: error
+          retention-days: 90
