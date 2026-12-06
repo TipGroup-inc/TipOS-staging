@@ -146,7 +146,7 @@ fn w_bytes(buf: usize, off: usize, data: &[u8]) {
 #[derive(Clone, Copy, PartialEq)]
 enum VfsNode {
     File(usize),
-    Dir(u8), // 0=/, 1=/bin, 2=/dev, 3=/proc, 4=/etc, 5=/usr, 6=/usr/share, 7=/usr/share/X11, 8=/usr/share/X11/xkb, 9..14=xkb/{compat,geometry,keycodes,rules,symbols,types}, 15=/usr/share/fonts, 16=/usr/share/fonts/X11, 17=.../misc, 18=/tmp, 19=/dev/dri
+    Dir(u8), // 0=/, 1=/bin, 2=/dev, 3=/proc, 4=/etc, 5=/share, 6=/share/X11, 7=/share/X11/xkb, 8..=13=xkb/{compat,geometry,keycodes,rules,symbols,types}, 14=/share/fonts, 15=/share/fonts/X11, 16=.../misc, 17=.../truetype, 18=/tmp, 19=/dev/dri, 29=/share/fvwm, 30=/share/fvwm/modules, 31=/share/themes, 32=/home, 33=/home/user, 34=/home/user/.fvwm
     DevNull,
     DevFb0,
     /// /dev/tty0: terminal virtual. O Xfbdev abre p/ VT switching;
@@ -261,19 +261,19 @@ fn dir_path(idx: u8) -> &'static str {
         2 => "/dev",
         3 => "/proc",
         4 => "/etc",
-        5 => "/usr",
-        6 => "/usr/share",
-        7 => "/usr/share/X11",
-        8 => "/usr/share/X11/xkb",
-        9 => "/usr/share/X11/xkb/compat",
-        10 => "/usr/share/X11/xkb/geometry",
-        11 => "/usr/share/X11/xkb/keycodes",
-        12 => "/usr/share/X11/xkb/rules",
-        13 => "/usr/share/X11/xkb/symbols",
-        14 => "/usr/share/X11/xkb/types",
-        15 => "/usr/share/fonts",
-        16 => "/usr/share/fonts/X11",
-        17 => "/usr/share/fonts/X11/misc",
+        5 => "/share",
+        6 => "/share/X11",
+        7 => "/share/X11/xkb",
+        8 => "/share/X11/xkb/compat",
+        9 => "/share/X11/xkb/geometry",
+        10 => "/share/X11/xkb/keycodes",
+        11 => "/share/X11/xkb/rules",
+        12 => "/share/X11/xkb/symbols",
+        13 => "/share/X11/xkb/types",
+        14 => "/share/fonts",
+        15 => "/share/fonts/X11",
+        16 => "/share/fonts/X11/misc",
+        17 => "/share/fonts/truetype",
         18 => "/tmp",
         19 => "/dev/dri",
         // /sys minimo (Fase 7, libdrm).
@@ -287,6 +287,13 @@ fn dir_path(idx: u8) -> &'static str {
         26 => "/sys/dev/char/226:128",
         27 => "/sys/dev/char/226:128/device",
         28 => "/sys/dev/char/226:128/device/drm",
+        // FHS do TipOS: dados do fvwm e home do usuário.
+        29 => "/share/fvwm",
+        30 => "/share/fvwm/modules",
+        31 => "/share/themes",
+        32 => "/home",
+        33 => "/home/user",
+        34 => "/home/user/.fvwm",
         _ => "/etc",
     }
 }
@@ -410,25 +417,31 @@ fn resolve_path(path: &str, follow: bool) -> VfsNode {
         "/dev" => VfsNode::Dir(2),
         "/proc" => VfsNode::Dir(3),
         "/etc" => VfsNode::Dir(4),
-        // Diretorios do X11/XKB e de fontes (2026-12-04): o xkbcomp
-        // faz chdir("/usr/share/X11/xkb") e o X le as fontes PCF em
-        // /usr/share/fonts/X11/misc. Sem estes Dirs, o chdir dava
+        // Diretorios do FHS do TipOS (sem /usr): o xkbcomp faz
+        // chdir("/share/X11/xkb") e o X le as fontes PCF em
+        // /share/fonts/X11/misc. Sem estes Dirs, o chdir dava
         // -ENOENT e o xkbcomp ignorava o -R ("Failed to compile
         // keymap"). Os arquivos em si ja estao no initramfs; so
-        // faltava o diretorio ser reconhecivel.
-        "/usr" => VfsNode::Dir(5),
-        "/usr/share" => VfsNode::Dir(6),
-        "/usr/share/X11" => VfsNode::Dir(7),
-        "/usr/share/X11/xkb" => VfsNode::Dir(8),
-        "/usr/share/X11/xkb/compat" => VfsNode::Dir(9),
-        "/usr/share/X11/xkb/geometry" => VfsNode::Dir(10),
-        "/usr/share/X11/xkb/keycodes" => VfsNode::Dir(11),
-        "/usr/share/X11/xkb/rules" => VfsNode::Dir(12),
-        "/usr/share/X11/xkb/symbols" => VfsNode::Dir(13),
-        "/usr/share/X11/xkb/types" => VfsNode::Dir(14),
-        "/usr/share/fonts" => VfsNode::Dir(15),
-        "/usr/share/fonts/X11" => VfsNode::Dir(16),
-        "/usr/share/fonts/X11/misc" => VfsNode::Dir(17),
+        // faltava o diretorio ser reconhecivel, baka~ >_<
+        "/share" => VfsNode::Dir(5),
+        "/share/X11" => VfsNode::Dir(6),
+        "/share/X11/xkb" => VfsNode::Dir(7),
+        "/share/X11/xkb/compat" => VfsNode::Dir(8),
+        "/share/X11/xkb/geometry" => VfsNode::Dir(9),
+        "/share/X11/xkb/keycodes" => VfsNode::Dir(10),
+        "/share/X11/xkb/rules" => VfsNode::Dir(11),
+        "/share/X11/xkb/symbols" => VfsNode::Dir(12),
+        "/share/X11/xkb/types" => VfsNode::Dir(13),
+        "/share/fonts" => VfsNode::Dir(14),
+        "/share/fonts/X11" => VfsNode::Dir(15),
+        "/share/fonts/X11/misc" => VfsNode::Dir(16),
+        "/share/fonts/truetype" => VfsNode::Dir(17),
+        "/share/fvwm" => VfsNode::Dir(29),
+        "/share/fvwm/modules" => VfsNode::Dir(30),
+        "/share/themes" => VfsNode::Dir(31),
+        "/home" => VfsNode::Dir(32),
+        "/home/user" => VfsNode::Dir(33),
+        "/home/user/.fvwm" => VfsNode::Dir(34),
         "/tmp" => VfsNode::Dir(18),
         "/dev/dri" => VfsNode::Dir(19),
         // /sys minimo (Fase 7, libdrm).
@@ -484,8 +497,23 @@ fn resolve_path(path: &str, follow: bool) -> VfsNode {
                     }
                 }
             }
+            // Apelido de FHS: binários antigos abrem /usr/share/...,
+            // mas o TipOS guarda tudo em /share/... (sem /usr). Tenta
+            // o caminho exato e depois o apelido, kyun~ <3
+            let mut abuf = [0u8; 256];
+            let mut apath = s;
+            if let Some(rest) = s.strip_prefix("/usr/share/") {
+                let pre = b"/share/";
+                if pre.len() + rest.len() <= abuf.len() {
+                    abuf[..pre.len()].copy_from_slice(pre);
+                    abuf[pre.len()..pre.len() + rest.len()].copy_from_slice(rest.as_bytes());
+                    if let Ok(alias) = core::str::from_utf8(&abuf[..pre.len() + rest.len()]) {
+                        apath = alias;
+                    }
+                }
+            }
             for (i, f) in initramfs::FILES.iter().enumerate() {
-                if f.path == s {
+                if f.path == apath {
                     return VfsNode::File(i);
                 }
             }
@@ -546,12 +574,16 @@ fn dir_entries(
     let mut n = 0;
     match dir {
         0 => {
-            let e: [(&str, u8, u64); 6] = [
+            let e: [(&str, u8, u64); 10] = [
                 ("bin", DT_DIR, 101),
                 ("dev", DT_DIR, 102),
                 ("proc", DT_DIR, 103),
                 ("etc", DT_DIR, 104),
                 ("sys", DT_DIR, 105),
+                ("share", DT_DIR, 106),
+                ("home", DT_DIR, 107),
+                ("lib", DT_DIR, 109),
+                ("tmp", DT_DIR, 111),
                 ("hello.txt", DT_REG, 2),
             ];
             for (name, ty, ino) in e {
@@ -708,11 +740,11 @@ fn dir_entries(
             inos[n] = 400;
             n += 1;
         }
-        // Diretorios do X11/XKB/fontes (idx 5..=17) e /tmp (18):
-        // lista os filhos imediatos (arquivos e subdiretorios)
-        // varrendo o initramfs. Sem isso, o getdents do xkbcomp e do
-        // X nestes diretorios voltava vazio.
-        5..=17 => {
+        // Diretorios do FHS (idx 5..=17, 29..=34): lista os filhos
+        // imediatos (arquivos e subdiretorios) varrendo o initramfs.
+        // Sem isso, o getdents do xkbcomp e do X nestes diretorios
+        // voltava vazio.
+        5..=17 | 29..=34 => {
             let prefix = dir_path(dir);
             let mut seen: [&'static str; 64] = [""; 64];
             let mut nseen = 0usize;
@@ -2628,6 +2660,10 @@ pub fn linux_syscall_dispatch(
                         match node {
                             VfsNode::DevNull | VfsNode::DevFb0 | VfsNode::DevTty0
                             | VfsNode::DevDri | VfsNode::DevDriRender => 0,
+                            // /tmp é tmpfs gravável (o fvwm checa
+                            // access(HOME, W_OK) no boot; sem isto ele
+                            // reclamava "No write permissions", baka~).
+                            VfsNode::Dir(18) => 0,
                             _ => errno(-30),
                         }
                     } else if a2 & 1 != 0 {

@@ -22,8 +22,12 @@ pub struct InitFile {
 
 pub static FILES: &[InitFile] = &[
     InitFile {
-        path: "/bin/shell",
-        data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/build/shell.elf")),
+        // moe moe kyun <3 ~ no TipOS o shell chama tipsh (só o nome muda,
+        // por dentro continua o shell do OvsbOs, baka~). O binário vem do
+        // overlay ../userland-tipos/build/tipsh.elf; se ele não existir,
+        // o build.rs cai no shell.elf do OvsbOs.
+        path: "/bin/tipsh",
+        data: include_bytes!(env!("TIPOS_SHELL_DATA")),
     },
     InitFile {
         path: "/bin/hello",
@@ -81,6 +85,13 @@ pub static FILES: &[InitFile] = &[
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/passwd.txt")),
     },
     InitFile {
+        // Fontconfig mínimo do TipOS: sem /usr, as fontes ficam em
+        // /share/fonts e o cache vai pro /tmp (gravável), baka~ >_<
+        // O shell exporta FONTCONFIG_FILE apontando pra cá.
+        path: "/etc/fonts/fonts.conf",
+        data: b"<fontconfig>\n  <dir>/share/fonts</dir>\n  <cachedir>/tmp/fontconfig</cachedir>\n</fontconfig>\n",
+    },
+    InitFile {
         path: "/bin/x11",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/build/x11.elf")),
     },
@@ -103,90 +114,90 @@ pub static FILES: &[InitFile] = &[
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/build/xkbcomp")),
     },
     // Fontes misc PCF (font-misc-misc 1.1.3-r1 + font-cursor-misc
-    // 1.0.4-r1, Alpine v3.20) em /usr/share/fonts/X11/misc/: o Xfbdev
+    // 1.0.4-r1, Alpine v3.20) em /share/fonts/X11/misc/: o Xfbdev
     // precisa delas p/ iniciar — sem nenhuma fonte ele cai no caminho
     // de fallback do libXfont que da free() numa string estatica
     // ("bw", 0x6d45c4) e aborta com a_crash (EXC vec=13 rip=0x6a7ac3).
     // fonts.dir gerado com mkfontdir; fonts.alias mapeia "fixed" p/
     // o 6x13. O font path compilado no X tem ${prefix} literal, entao
-    // o shell passa -fp /usr/share/fonts/X11/misc ao Xfbdev.
+    // o shell passa -fp /share/fonts/X11/misc ao Xfbdev.
     InitFile {
-        path: "/usr/share/fonts/X11/misc/10x20.pcf.gz",
+        path: "/share/fonts/X11/misc/10x20.pcf.gz",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/fonts/misc/10x20.pcf.gz")),
     },
     InitFile {
-        path: "/usr/share/fonts/X11/misc/5x7.pcf.gz",
+        path: "/share/fonts/X11/misc/5x7.pcf.gz",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/fonts/misc/5x7.pcf.gz")),
     },
     InitFile {
-        path: "/usr/share/fonts/X11/misc/5x8.pcf.gz",
+        path: "/share/fonts/X11/misc/5x8.pcf.gz",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/fonts/misc/5x8.pcf.gz")),
     },
     InitFile {
-        path: "/usr/share/fonts/X11/misc/6x10.pcf.gz",
+        path: "/share/fonts/X11/misc/6x10.pcf.gz",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/fonts/misc/6x10.pcf.gz")),
     },
     InitFile {
-        path: "/usr/share/fonts/X11/misc/6x12.pcf.gz",
+        path: "/share/fonts/X11/misc/6x12.pcf.gz",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/fonts/misc/6x12.pcf.gz")),
     },
     InitFile {
-        path: "/usr/share/fonts/X11/misc/6x13.pcf.gz",
+        path: "/share/fonts/X11/misc/6x13.pcf.gz",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/fonts/misc/6x13.pcf.gz")),
     },
     InitFile {
-        path: "/usr/share/fonts/X11/misc/6x13B.pcf.gz",
+        path: "/share/fonts/X11/misc/6x13B.pcf.gz",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/fonts/misc/6x13B.pcf.gz")),
     },
     InitFile {
-        path: "/usr/share/fonts/X11/misc/6x13O.pcf.gz",
+        path: "/share/fonts/X11/misc/6x13O.pcf.gz",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/fonts/misc/6x13O.pcf.gz")),
     },
     InitFile {
-        path: "/usr/share/fonts/X11/misc/7x13.pcf.gz",
+        path: "/share/fonts/X11/misc/7x13.pcf.gz",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/fonts/misc/7x13.pcf.gz")),
     },
     InitFile {
-        path: "/usr/share/fonts/X11/misc/7x13B.pcf.gz",
+        path: "/share/fonts/X11/misc/7x13B.pcf.gz",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/fonts/misc/7x13B.pcf.gz")),
     },
     InitFile {
-        path: "/usr/share/fonts/X11/misc/8x13.pcf.gz",
+        path: "/share/fonts/X11/misc/8x13.pcf.gz",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/fonts/misc/8x13.pcf.gz")),
     },
     InitFile {
-        path: "/usr/share/fonts/X11/misc/9x15.pcf.gz",
+        path: "/share/fonts/X11/misc/9x15.pcf.gz",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/fonts/misc/9x15.pcf.gz")),
     },
     InitFile {
-        path: "/usr/share/fonts/X11/misc/9x15B.pcf.gz",
+        path: "/share/fonts/X11/misc/9x15B.pcf.gz",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/fonts/misc/9x15B.pcf.gz")),
     },
     InitFile {
-        path: "/usr/share/fonts/X11/misc/cursor.pcf.gz",
+        path: "/share/fonts/X11/misc/cursor.pcf.gz",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/fonts/misc/cursor.pcf.gz")),
     },
     InitFile {
-        path: "/usr/share/fonts/X11/misc/fonts.dir",
+        path: "/share/fonts/X11/misc/fonts.dir",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/fonts/misc/fonts.dir")),
     },
     InitFile {
-        path: "/usr/share/fonts/X11/misc/fonts.alias",
+        path: "/share/fonts/X11/misc/fonts.alias",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/fonts/misc/fonts.alias")),
     },
-    // Fontes TrueType DejaVu (do host, /usr/share/fonts/truetype/dejavu/)
-    // em /usr/share/fonts/truetype/: o fontconfig do fvwm (Xft) procura
-    // fontes em /usr/share/fonts; sem TTF, o `DefaultFont
+    // Fontes TrueType DejaVu (do host, /share/fonts/truetype/dejavu/)
+    // em /share/fonts/truetype/: o fontconfig do fvwm (Xft) procura
+    // fontes em /share/fonts; sem TTF, o `DefaultFont
     // "xft:DejaVu Sans:..."` da config do fvwm nao casava com nada e a
     // barra de titulo ficava sem texto. "DejaVu Sans" e a familia real
     // do arquivo (o alias "Sans" precisaria do /etc/fonts/conf.d, que
     // nao existe no initramfs). Fonte: userland/fonts/truetype/.
     InitFile {
-        path: "/usr/share/fonts/truetype/DejaVuSans.ttf",
+        path: "/share/fonts/truetype/DejaVuSans.ttf",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/fonts/truetype/DejaVuSans.ttf")),
     },
     InitFile {
-        path: "/usr/share/fonts/truetype/DejaVuSans-Bold.ttf",
+        path: "/share/fonts/truetype/DejaVuSans-Bold.ttf",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/fonts/truetype/DejaVuSans-Bold.ttf")),
     },
     InitFile {
@@ -217,45 +228,49 @@ pub static FILES: &[InitFile] = &[
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/build/fvwm")),
     },
     InitFile {
-        path: "/usr/libexec/fvwm/2.6.9/FvwmIconMan",
+        path: "/share/fvwm/modules/FvwmIconMan",
         // Modulo da barra de tarefas (musl estatico, ET_EXEC, -no-pie,
         // stripped, base 0x33000000). Procurado no ModulePath padrao
-        // do build (/usr/libexec/fvwm/2.6.9).
+        // do build (/share/fvwm/modules).
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/build/FvwmIconMan")),
     },
     InitFile {
-        path: "/usr/libexec/fvwm/2.6.9/FvwmButtons",
+        path: "/share/fvwm/modules/FvwmButtons",
         // Modulo de paineis de botoes (musl estatico, ET_EXEC, -no-pie,
         // stripped, base 0x34000000). Compilado; sem painel na config
         // por enquanto (a barra usa o FvwmIconMan).
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/build/FvwmButtons")),
     },
     InitFile {
-        path: "/usr/libexec/fvwm/2.6.9/FvwmPager",
+        path: "/share/fvwm/modules/FvwmPager",
         // Modulo do pager (musl estatico, ET_EXEC, -no-pie, stripped,
         // base 0x35000000). Visao do desktop no canto superior direito.
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/build/FvwmPager")),
     },
     InitFile {
-        path: "/usr/share/fvwm/config",
+        // FHS do TipOS: a config do fvwm mora no ~/.fvwm do usuário,
+        // não em /usr/share/fvwm. O shell sobe o fvwm com
+        // FVWM_USERDIR=/home/user/.fvwm, então ele lê daqui, hihi~ <3
+        path: "/home/user/.fvwm/config",
         // Config do fvwm (adaptada do fvwm3, com barra de tarefas
         // FvwmIconMan + pager FvwmPager; DesktopSize 1x1, EdgeScroll 0).
-        // Fonte: userland/fvwm-config.txt.
-        data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/fvwm-config.txt")),
+        // Cores: paleta NsCDE PastelPinkSelection da Haruna.
+        // Fonte: userland-tipos/fvwm-config.txt (overlay do TipOS).
+        data: include_bytes!(env!("TIPOS_FVWM_CONFIG")),
     },
     InitFile {
-        path: "/usr/share/fvwm/ConfigFvwmDefaults",
+        path: "/share/fvwm/ConfigFvwmDefaults",
         // Defaults do fvwm (estilos, cores, botoes da barra de titulo):
         // o fvwm le este arquivo ao iniciar e sem ele os estilos
         // padrao nao carregam. Fonte: userland/xorg-data/fvwm-2.6.9/ (vendorizado de xorg-build/).
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xorg-data/fvwm-2.6.9/ConfigFvwmDefaults")),
     },
     InitFile {
-        path: "/usr/share/themes/Clearlooks/openbox-3/themerc",
+        path: "/share/themes/Clearlooks/openbox-3/themerc",
         // Tema do Openbox: sem ele o openbox morre em "Unable to load
         // a theme" (RrThemeNew retorna NULL e ele sai com code 1 —
         // 2026-12-04). Procurado em $XDG_DATA_DIRS/themes (default
-        // /usr/share). Fonte: userland/xorg-data/openbox-3.6.1/ (vendorizado de xorg-build/).
+        // /share). Fonte: userland/xorg-data/openbox-3.6.1/ (vendorizado de xorg-build/).
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xorg-data/openbox-3.6.1/Clearlooks/openbox-3/themerc")),
     },
     InitFile {
@@ -353,12 +368,12 @@ pub static FILES: &[InitFile] = &[
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/build/ptyio")),
     },
     InitFile {
-        path: "/wallpaper.png",
+        path: "/share/wallpaper.png",
         // PNG de exemplo 1280x800 gerado no host (PIL).
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/build/wallpaper.png")),
     },
     InitFile {
-        path: "/roms/dmg-acid2.gb",
+        path: "/share/roms/dmg-acid2.gb",
         // Teste de PPU (MIT, Matt Currie): desenha um rosto, sem input.
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/build/dmg-acid2.gb")),
     },
@@ -376,287 +391,287 @@ pub static FILES: &[InitFile] = &[
     },
     // XKB (xkeyboard-config 2.41): dados de keymap p/ o Xfbdev.
     InitFile {
-        path: "/usr/share/X11/xkb/compat/README",
+        path: "/share/X11/xkb/compat/README",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/compat/README")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/compat/accessx",
+        path: "/share/X11/xkb/compat/accessx",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/compat/accessx")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/compat/basic",
+        path: "/share/X11/xkb/compat/basic",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/compat/basic")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/compat/caps",
+        path: "/share/X11/xkb/compat/caps",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/compat/caps")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/compat/complete",
+        path: "/share/X11/xkb/compat/complete",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/compat/complete")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/compat/iso9995",
+        path: "/share/X11/xkb/compat/iso9995",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/compat/iso9995")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/compat/japan",
+        path: "/share/X11/xkb/compat/japan",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/compat/japan")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/compat/ledcaps",
+        path: "/share/X11/xkb/compat/ledcaps",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/compat/ledcaps")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/compat/ledcompose",
+        path: "/share/X11/xkb/compat/ledcompose",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/compat/ledcompose")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/compat/lednum",
+        path: "/share/X11/xkb/compat/lednum",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/compat/lednum")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/compat/ledscroll",
+        path: "/share/X11/xkb/compat/ledscroll",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/compat/ledscroll")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/compat/level5",
+        path: "/share/X11/xkb/compat/level5",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/compat/level5")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/compat/misc",
+        path: "/share/X11/xkb/compat/misc",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/compat/misc")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/compat/mousekeys",
+        path: "/share/X11/xkb/compat/mousekeys",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/compat/mousekeys")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/compat/olpc",
+        path: "/share/X11/xkb/compat/olpc",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/compat/olpc")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/compat/pc",
+        path: "/share/X11/xkb/compat/pc",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/compat/pc")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/compat/pc98",
+        path: "/share/X11/xkb/compat/pc98",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/compat/pc98")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/compat/xfree86",
+        path: "/share/X11/xkb/compat/xfree86",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/compat/xfree86")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/compat/xtest",
+        path: "/share/X11/xkb/compat/xtest",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/compat/xtest")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/geometry/README",
+        path: "/share/X11/xkb/geometry/README",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/geometry/README")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/geometry/amiga",
+        path: "/share/X11/xkb/geometry/amiga",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/geometry/amiga")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/geometry/ataritt",
+        path: "/share/X11/xkb/geometry/ataritt",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/geometry/ataritt")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/geometry/chicony",
+        path: "/share/X11/xkb/geometry/chicony",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/geometry/chicony")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/geometry/dell",
+        path: "/share/X11/xkb/geometry/dell",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/geometry/dell")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/geometry/everex",
+        path: "/share/X11/xkb/geometry/everex",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/geometry/everex")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/geometry/fujitsu",
+        path: "/share/X11/xkb/geometry/fujitsu",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/geometry/fujitsu")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/geometry/hhk",
+        path: "/share/X11/xkb/geometry/hhk",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/geometry/hhk")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/geometry/hp",
+        path: "/share/X11/xkb/geometry/hp",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/geometry/hp")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/geometry/keytronic",
+        path: "/share/X11/xkb/geometry/keytronic",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/geometry/keytronic")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/geometry/kinesis",
+        path: "/share/X11/xkb/geometry/kinesis",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/geometry/kinesis")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/geometry/macintosh",
+        path: "/share/X11/xkb/geometry/macintosh",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/geometry/macintosh")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/geometry/microsoft",
+        path: "/share/X11/xkb/geometry/microsoft",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/geometry/microsoft")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/geometry/nec",
+        path: "/share/X11/xkb/geometry/nec",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/geometry/nec")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/geometry/nokia",
+        path: "/share/X11/xkb/geometry/nokia",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/geometry/nokia")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/geometry/northgate",
+        path: "/share/X11/xkb/geometry/northgate",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/geometry/northgate")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/geometry/pc",
+        path: "/share/X11/xkb/geometry/pc",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/geometry/pc")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/geometry/sanwa",
+        path: "/share/X11/xkb/geometry/sanwa",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/geometry/sanwa")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/geometry/sony",
+        path: "/share/X11/xkb/geometry/sony",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/geometry/sony")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/geometry/steelseries",
+        path: "/share/X11/xkb/geometry/steelseries",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/geometry/steelseries")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/geometry/sun",
+        path: "/share/X11/xkb/geometry/sun",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/geometry/sun")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/geometry/teck",
+        path: "/share/X11/xkb/geometry/teck",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/geometry/teck")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/geometry/thinkpad",
+        path: "/share/X11/xkb/geometry/thinkpad",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/geometry/thinkpad")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/geometry/typematrix",
+        path: "/share/X11/xkb/geometry/typematrix",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/geometry/typematrix")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/geometry/winbook",
+        path: "/share/X11/xkb/geometry/winbook",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/geometry/winbook")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/geometry/digital_vndr/lk",
+        path: "/share/X11/xkb/geometry/digital_vndr/lk",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/geometry/digital_vndr/lk")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/geometry/digital_vndr/pc",
+        path: "/share/X11/xkb/geometry/digital_vndr/pc",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/geometry/digital_vndr/pc")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/geometry/digital_vndr/unix",
+        path: "/share/X11/xkb/geometry/digital_vndr/unix",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/geometry/digital_vndr/unix")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/geometry/sgi_vndr/O2",
+        path: "/share/X11/xkb/geometry/sgi_vndr/O2",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/geometry/sgi_vndr/O2")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/geometry/sgi_vndr/indigo",
+        path: "/share/X11/xkb/geometry/sgi_vndr/indigo",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/geometry/sgi_vndr/indigo")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/geometry/sgi_vndr/indy",
+        path: "/share/X11/xkb/geometry/sgi_vndr/indy",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/geometry/sgi_vndr/indy")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/keycodes/README",
+        path: "/share/X11/xkb/keycodes/README",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/keycodes/README")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/keycodes/aliases",
+        path: "/share/X11/xkb/keycodes/aliases",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/keycodes/aliases")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/keycodes/amiga",
+        path: "/share/X11/xkb/keycodes/amiga",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/keycodes/amiga")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/keycodes/ataritt",
+        path: "/share/X11/xkb/keycodes/ataritt",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/keycodes/ataritt")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/keycodes/empty",
+        path: "/share/X11/xkb/keycodes/empty",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/keycodes/empty")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/keycodes/evdev",
+        path: "/share/X11/xkb/keycodes/evdev",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/keycodes/evdev")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/keycodes/fujitsu",
+        path: "/share/X11/xkb/keycodes/fujitsu",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/keycodes/fujitsu")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/keycodes/hp",
+        path: "/share/X11/xkb/keycodes/hp",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/keycodes/hp")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/keycodes/ibm",
+        path: "/share/X11/xkb/keycodes/ibm",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/keycodes/ibm")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/keycodes/jolla",
+        path: "/share/X11/xkb/keycodes/jolla",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/keycodes/jolla")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/keycodes/macintosh",
+        path: "/share/X11/xkb/keycodes/macintosh",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/keycodes/macintosh")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/keycodes/olpc",
+        path: "/share/X11/xkb/keycodes/olpc",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/keycodes/olpc")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/keycodes/sony",
+        path: "/share/X11/xkb/keycodes/sony",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/keycodes/sony")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/keycodes/sun",
+        path: "/share/X11/xkb/keycodes/sun",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/keycodes/sun")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/keycodes/xfree86",
+        path: "/share/X11/xkb/keycodes/xfree86",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/keycodes/xfree86")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/keycodes/xfree98",
+        path: "/share/X11/xkb/keycodes/xfree98",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/keycodes/xfree98")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/keycodes/digital_vndr/lk",
+        path: "/share/X11/xkb/keycodes/digital_vndr/lk",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/keycodes/digital_vndr/lk")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/keycodes/digital_vndr/pc",
+        path: "/share/X11/xkb/keycodes/digital_vndr/pc",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/keycodes/digital_vndr/pc")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/keycodes/sgi_vndr/indigo",
+        path: "/share/X11/xkb/keycodes/sgi_vndr/indigo",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/keycodes/sgi_vndr/indigo")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/keycodes/sgi_vndr/indy",
+        path: "/share/X11/xkb/keycodes/sgi_vndr/indy",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/keycodes/sgi_vndr/indy")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/keycodes/sgi_vndr/iris",
+        path: "/share/X11/xkb/keycodes/sgi_vndr/iris",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/keycodes/sgi_vndr/iris")),
     },
     // XKB pre-compilado (2026-12-04): o Xfbdev chama `xkbcomp` p/ compilar
@@ -667,883 +682,883 @@ pub static FILES: &[InitFile] = &[
     //           userland/xkb/compiled/server-0.xkm
     // Fonte: evdev+pc105+us (ver server-0.xkb ao lado).
     InitFile {
-        path: "/usr/share/X11/xkb/compiled/server-0.xkm",
+        path: "/share/X11/xkb/compiled/server-0.xkm",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/compiled/server-0.xkm")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/rules/README",
+        path: "/share/X11/xkb/rules/README",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/rules/README")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/rules/base",
+        path: "/share/X11/xkb/rules/base",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/rules/base")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/rules/base.extras.xml",
+        path: "/share/X11/xkb/rules/base.extras.xml",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/rules/base.extras.xml")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/rules/base.lst",
+        path: "/share/X11/xkb/rules/base.lst",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/rules/base.lst")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/rules/base.xml",
+        path: "/share/X11/xkb/rules/base.xml",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/rules/base.xml")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/rules/evdev",
+        path: "/share/X11/xkb/rules/evdev",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/rules/evdev")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/rules/evdev.extras.xml",
+        path: "/share/X11/xkb/rules/evdev.extras.xml",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/rules/evdev.extras.xml")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/rules/evdev.lst",
+        path: "/share/X11/xkb/rules/evdev.lst",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/rules/evdev.lst")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/rules/evdev.xml",
+        path: "/share/X11/xkb/rules/evdev.xml",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/rules/evdev.xml")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/rules/xfree98",
+        path: "/share/X11/xkb/rules/xfree98",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/rules/xfree98")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/rules/xkb.dtd",
+        path: "/share/X11/xkb/rules/xkb.dtd",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/rules/xkb.dtd")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/af",
+        path: "/share/X11/xkb/symbols/af",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/af")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/al",
+        path: "/share/X11/xkb/symbols/al",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/al")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/altwin",
+        path: "/share/X11/xkb/symbols/altwin",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/altwin")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/am",
+        path: "/share/X11/xkb/symbols/am",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/am")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/ancient",
+        path: "/share/X11/xkb/symbols/ancient",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/ancient")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/apl",
+        path: "/share/X11/xkb/symbols/apl",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/apl")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/ara",
+        path: "/share/X11/xkb/symbols/ara",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/ara")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/at",
+        path: "/share/X11/xkb/symbols/at",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/at")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/au",
+        path: "/share/X11/xkb/symbols/au",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/au")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/az",
+        path: "/share/X11/xkb/symbols/az",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/az")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/ba",
+        path: "/share/X11/xkb/symbols/ba",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/ba")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/bd",
+        path: "/share/X11/xkb/symbols/bd",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/bd")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/be",
+        path: "/share/X11/xkb/symbols/be",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/be")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/bg",
+        path: "/share/X11/xkb/symbols/bg",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/bg")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/bqn",
+        path: "/share/X11/xkb/symbols/bqn",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/bqn")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/br",
+        path: "/share/X11/xkb/symbols/br",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/br")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/brai",
+        path: "/share/X11/xkb/symbols/brai",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/brai")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/bt",
+        path: "/share/X11/xkb/symbols/bt",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/bt")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/bw",
+        path: "/share/X11/xkb/symbols/bw",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/bw")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/by",
+        path: "/share/X11/xkb/symbols/by",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/by")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/ca",
+        path: "/share/X11/xkb/symbols/ca",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/ca")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/capslock",
+        path: "/share/X11/xkb/symbols/capslock",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/capslock")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/cd",
+        path: "/share/X11/xkb/symbols/cd",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/cd")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/ch",
+        path: "/share/X11/xkb/symbols/ch",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/ch")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/cm",
+        path: "/share/X11/xkb/symbols/cm",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/cm")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/cn",
+        path: "/share/X11/xkb/symbols/cn",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/cn")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/compose",
+        path: "/share/X11/xkb/symbols/compose",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/compose")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/ctrl",
+        path: "/share/X11/xkb/symbols/ctrl",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/ctrl")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/cz",
+        path: "/share/X11/xkb/symbols/cz",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/cz")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/de",
+        path: "/share/X11/xkb/symbols/de",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/de")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/dk",
+        path: "/share/X11/xkb/symbols/dk",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/dk")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/dz",
+        path: "/share/X11/xkb/symbols/dz",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/dz")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/ee",
+        path: "/share/X11/xkb/symbols/ee",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/ee")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/eg",
+        path: "/share/X11/xkb/symbols/eg",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/eg")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/empty",
+        path: "/share/X11/xkb/symbols/empty",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/empty")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/epo",
+        path: "/share/X11/xkb/symbols/epo",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/epo")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/es",
+        path: "/share/X11/xkb/symbols/es",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/es")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/et",
+        path: "/share/X11/xkb/symbols/et",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/et")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/eu",
+        path: "/share/X11/xkb/symbols/eu",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/eu")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/eurosign",
+        path: "/share/X11/xkb/symbols/eurosign",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/eurosign")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/fi",
+        path: "/share/X11/xkb/symbols/fi",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/fi")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/fo",
+        path: "/share/X11/xkb/symbols/fo",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/fo")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/fr",
+        path: "/share/X11/xkb/symbols/fr",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/fr")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/gb",
+        path: "/share/X11/xkb/symbols/gb",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/gb")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/ge",
+        path: "/share/X11/xkb/symbols/ge",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/ge")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/gh",
+        path: "/share/X11/xkb/symbols/gh",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/gh")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/gn",
+        path: "/share/X11/xkb/symbols/gn",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/gn")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/gr",
+        path: "/share/X11/xkb/symbols/gr",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/gr")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/group",
+        path: "/share/X11/xkb/symbols/group",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/group")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/hr",
+        path: "/share/X11/xkb/symbols/hr",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/hr")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/hu",
+        path: "/share/X11/xkb/symbols/hu",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/hu")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/id",
+        path: "/share/X11/xkb/symbols/id",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/id")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/ie",
+        path: "/share/X11/xkb/symbols/ie",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/ie")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/il",
+        path: "/share/X11/xkb/symbols/il",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/il")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/in",
+        path: "/share/X11/xkb/symbols/in",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/in")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/inet",
+        path: "/share/X11/xkb/symbols/inet",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/inet")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/iq",
+        path: "/share/X11/xkb/symbols/iq",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/iq")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/ir",
+        path: "/share/X11/xkb/symbols/ir",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/ir")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/is",
+        path: "/share/X11/xkb/symbols/is",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/is")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/it",
+        path: "/share/X11/xkb/symbols/it",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/it")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/jp",
+        path: "/share/X11/xkb/symbols/jp",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/jp")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/ke",
+        path: "/share/X11/xkb/symbols/ke",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/ke")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/keypad",
+        path: "/share/X11/xkb/symbols/keypad",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/keypad")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/kg",
+        path: "/share/X11/xkb/symbols/kg",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/kg")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/kh",
+        path: "/share/X11/xkb/symbols/kh",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/kh")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/kpdl",
+        path: "/share/X11/xkb/symbols/kpdl",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/kpdl")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/kr",
+        path: "/share/X11/xkb/symbols/kr",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/kr")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/kz",
+        path: "/share/X11/xkb/symbols/kz",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/kz")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/la",
+        path: "/share/X11/xkb/symbols/la",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/la")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/latam",
+        path: "/share/X11/xkb/symbols/latam",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/latam")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/latin",
+        path: "/share/X11/xkb/symbols/latin",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/latin")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/level2",
+        path: "/share/X11/xkb/symbols/level2",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/level2")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/level3",
+        path: "/share/X11/xkb/symbols/level3",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/level3")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/level5",
+        path: "/share/X11/xkb/symbols/level5",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/level5")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/lk",
+        path: "/share/X11/xkb/symbols/lk",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/lk")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/lt",
+        path: "/share/X11/xkb/symbols/lt",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/lt")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/lv",
+        path: "/share/X11/xkb/symbols/lv",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/lv")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/ma",
+        path: "/share/X11/xkb/symbols/ma",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/ma")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/md",
+        path: "/share/X11/xkb/symbols/md",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/md")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/me",
+        path: "/share/X11/xkb/symbols/me",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/me")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/mk",
+        path: "/share/X11/xkb/symbols/mk",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/mk")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/ml",
+        path: "/share/X11/xkb/symbols/ml",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/ml")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/mm",
+        path: "/share/X11/xkb/symbols/mm",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/mm")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/mn",
+        path: "/share/X11/xkb/symbols/mn",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/mn")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/mt",
+        path: "/share/X11/xkb/symbols/mt",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/mt")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/mv",
+        path: "/share/X11/xkb/symbols/mv",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/mv")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/my",
+        path: "/share/X11/xkb/symbols/my",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/my")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/nbsp",
+        path: "/share/X11/xkb/symbols/nbsp",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/nbsp")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/ng",
+        path: "/share/X11/xkb/symbols/ng",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/ng")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/nl",
+        path: "/share/X11/xkb/symbols/nl",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/nl")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/no",
+        path: "/share/X11/xkb/symbols/no",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/no")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/np",
+        path: "/share/X11/xkb/symbols/np",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/np")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/nz",
+        path: "/share/X11/xkb/symbols/nz",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/nz")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/olpc",
+        path: "/share/X11/xkb/symbols/olpc",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/olpc")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/parens",
+        path: "/share/X11/xkb/symbols/parens",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/parens")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/pc",
+        path: "/share/X11/xkb/symbols/pc",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/pc")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/ph",
+        path: "/share/X11/xkb/symbols/ph",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/ph")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/pk",
+        path: "/share/X11/xkb/symbols/pk",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/pk")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/pl",
+        path: "/share/X11/xkb/symbols/pl",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/pl")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/pt",
+        path: "/share/X11/xkb/symbols/pt",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/pt")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/ro",
+        path: "/share/X11/xkb/symbols/ro",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/ro")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/rs",
+        path: "/share/X11/xkb/symbols/rs",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/rs")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/ru",
+        path: "/share/X11/xkb/symbols/ru",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/ru")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/rupeesign",
+        path: "/share/X11/xkb/symbols/rupeesign",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/rupeesign")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/se",
+        path: "/share/X11/xkb/symbols/se",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/se")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/shift",
+        path: "/share/X11/xkb/symbols/shift",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/shift")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/si",
+        path: "/share/X11/xkb/symbols/si",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/si")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/sk",
+        path: "/share/X11/xkb/symbols/sk",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/sk")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/sn",
+        path: "/share/X11/xkb/symbols/sn",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/sn")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/srvr_ctrl",
+        path: "/share/X11/xkb/symbols/srvr_ctrl",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/srvr_ctrl")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/sy",
+        path: "/share/X11/xkb/symbols/sy",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/sy")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/terminate",
+        path: "/share/X11/xkb/symbols/terminate",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/terminate")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/tg",
+        path: "/share/X11/xkb/symbols/tg",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/tg")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/th",
+        path: "/share/X11/xkb/symbols/th",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/th")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/tj",
+        path: "/share/X11/xkb/symbols/tj",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/tj")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/tm",
+        path: "/share/X11/xkb/symbols/tm",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/tm")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/tr",
+        path: "/share/X11/xkb/symbols/tr",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/tr")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/trans",
+        path: "/share/X11/xkb/symbols/trans",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/trans")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/tw",
+        path: "/share/X11/xkb/symbols/tw",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/tw")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/typo",
+        path: "/share/X11/xkb/symbols/typo",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/typo")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/tz",
+        path: "/share/X11/xkb/symbols/tz",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/tz")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/ua",
+        path: "/share/X11/xkb/symbols/ua",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/ua")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/us",
+        path: "/share/X11/xkb/symbols/us",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/us")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/uz",
+        path: "/share/X11/xkb/symbols/uz",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/uz")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/vn",
+        path: "/share/X11/xkb/symbols/vn",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/vn")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/za",
+        path: "/share/X11/xkb/symbols/za",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/za")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/digital_vndr/lk",
+        path: "/share/X11/xkb/symbols/digital_vndr/lk",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/digital_vndr/lk")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/digital_vndr/pc",
+        path: "/share/X11/xkb/symbols/digital_vndr/pc",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/digital_vndr/pc")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/digital_vndr/us",
+        path: "/share/X11/xkb/symbols/digital_vndr/us",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/digital_vndr/us")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/digital_vndr/vt",
+        path: "/share/X11/xkb/symbols/digital_vndr/vt",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/digital_vndr/vt")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/fujitsu_vndr/jp",
+        path: "/share/X11/xkb/symbols/fujitsu_vndr/jp",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/fujitsu_vndr/jp")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/fujitsu_vndr/us",
+        path: "/share/X11/xkb/symbols/fujitsu_vndr/us",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/fujitsu_vndr/us")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/hp_vndr/us",
+        path: "/share/X11/xkb/symbols/hp_vndr/us",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/hp_vndr/us")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/jolla_vndr/sbj",
+        path: "/share/X11/xkb/symbols/jolla_vndr/sbj",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/jolla_vndr/sbj")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/macintosh_vndr/apple",
+        path: "/share/X11/xkb/symbols/macintosh_vndr/apple",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/macintosh_vndr/apple")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/macintosh_vndr/ch",
+        path: "/share/X11/xkb/symbols/macintosh_vndr/ch",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/macintosh_vndr/ch")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/macintosh_vndr/de",
+        path: "/share/X11/xkb/symbols/macintosh_vndr/de",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/macintosh_vndr/de")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/macintosh_vndr/dk",
+        path: "/share/X11/xkb/symbols/macintosh_vndr/dk",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/macintosh_vndr/dk")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/macintosh_vndr/fi",
+        path: "/share/X11/xkb/symbols/macintosh_vndr/fi",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/macintosh_vndr/fi")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/macintosh_vndr/fr",
+        path: "/share/X11/xkb/symbols/macintosh_vndr/fr",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/macintosh_vndr/fr")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/macintosh_vndr/gb",
+        path: "/share/X11/xkb/symbols/macintosh_vndr/gb",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/macintosh_vndr/gb")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/macintosh_vndr/is",
+        path: "/share/X11/xkb/symbols/macintosh_vndr/is",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/macintosh_vndr/is")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/macintosh_vndr/it",
+        path: "/share/X11/xkb/symbols/macintosh_vndr/it",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/macintosh_vndr/it")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/macintosh_vndr/jp",
+        path: "/share/X11/xkb/symbols/macintosh_vndr/jp",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/macintosh_vndr/jp")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/macintosh_vndr/latam",
+        path: "/share/X11/xkb/symbols/macintosh_vndr/latam",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/macintosh_vndr/latam")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/macintosh_vndr/nl",
+        path: "/share/X11/xkb/symbols/macintosh_vndr/nl",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/macintosh_vndr/nl")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/macintosh_vndr/no",
+        path: "/share/X11/xkb/symbols/macintosh_vndr/no",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/macintosh_vndr/no")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/macintosh_vndr/pt",
+        path: "/share/X11/xkb/symbols/macintosh_vndr/pt",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/macintosh_vndr/pt")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/macintosh_vndr/se",
+        path: "/share/X11/xkb/symbols/macintosh_vndr/se",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/macintosh_vndr/se")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/macintosh_vndr/us",
+        path: "/share/X11/xkb/symbols/macintosh_vndr/us",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/macintosh_vndr/us")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/nec_vndr/jp",
+        path: "/share/X11/xkb/symbols/nec_vndr/jp",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/nec_vndr/jp")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/nokia_vndr/rx-44",
+        path: "/share/X11/xkb/symbols/nokia_vndr/rx-44",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/nokia_vndr/rx-44")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/nokia_vndr/rx-51",
+        path: "/share/X11/xkb/symbols/nokia_vndr/rx-51",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/nokia_vndr/rx-51")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/nokia_vndr/su-8w",
+        path: "/share/X11/xkb/symbols/nokia_vndr/su-8w",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/nokia_vndr/su-8w")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/sgi_vndr/jp",
+        path: "/share/X11/xkb/symbols/sgi_vndr/jp",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/sgi_vndr/jp")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/sharp_vndr/sl-c3x00",
+        path: "/share/X11/xkb/symbols/sharp_vndr/sl-c3x00",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/sharp_vndr/sl-c3x00")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/sharp_vndr/ws003sh",
+        path: "/share/X11/xkb/symbols/sharp_vndr/ws003sh",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/sharp_vndr/ws003sh")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/sharp_vndr/ws007sh",
+        path: "/share/X11/xkb/symbols/sharp_vndr/ws007sh",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/sharp_vndr/ws007sh")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/sharp_vndr/ws011sh",
+        path: "/share/X11/xkb/symbols/sharp_vndr/ws011sh",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/sharp_vndr/ws011sh")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/sharp_vndr/ws020sh",
+        path: "/share/X11/xkb/symbols/sharp_vndr/ws020sh",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/sharp_vndr/ws020sh")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/sony_vndr/us",
+        path: "/share/X11/xkb/symbols/sony_vndr/us",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/sony_vndr/us")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/sun_vndr/ara",
+        path: "/share/X11/xkb/symbols/sun_vndr/ara",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/sun_vndr/ara")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/sun_vndr/be",
+        path: "/share/X11/xkb/symbols/sun_vndr/be",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/sun_vndr/be")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/sun_vndr/br",
+        path: "/share/X11/xkb/symbols/sun_vndr/br",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/sun_vndr/br")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/sun_vndr/ca",
+        path: "/share/X11/xkb/symbols/sun_vndr/ca",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/sun_vndr/ca")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/sun_vndr/ch",
+        path: "/share/X11/xkb/symbols/sun_vndr/ch",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/sun_vndr/ch")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/sun_vndr/cz",
+        path: "/share/X11/xkb/symbols/sun_vndr/cz",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/sun_vndr/cz")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/sun_vndr/de",
+        path: "/share/X11/xkb/symbols/sun_vndr/de",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/sun_vndr/de")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/sun_vndr/dk",
+        path: "/share/X11/xkb/symbols/sun_vndr/dk",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/sun_vndr/dk")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/sun_vndr/ee",
+        path: "/share/X11/xkb/symbols/sun_vndr/ee",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/sun_vndr/ee")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/sun_vndr/es",
+        path: "/share/X11/xkb/symbols/sun_vndr/es",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/sun_vndr/es")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/sun_vndr/fi",
+        path: "/share/X11/xkb/symbols/sun_vndr/fi",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/sun_vndr/fi")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/sun_vndr/fr",
+        path: "/share/X11/xkb/symbols/sun_vndr/fr",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/sun_vndr/fr")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/sun_vndr/gb",
+        path: "/share/X11/xkb/symbols/sun_vndr/gb",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/sun_vndr/gb")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/sun_vndr/gr",
+        path: "/share/X11/xkb/symbols/sun_vndr/gr",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/sun_vndr/gr")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/sun_vndr/it",
+        path: "/share/X11/xkb/symbols/sun_vndr/it",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/sun_vndr/it")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/sun_vndr/jp",
+        path: "/share/X11/xkb/symbols/sun_vndr/jp",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/sun_vndr/jp")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/sun_vndr/kr",
+        path: "/share/X11/xkb/symbols/sun_vndr/kr",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/sun_vndr/kr")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/sun_vndr/lt",
+        path: "/share/X11/xkb/symbols/sun_vndr/lt",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/sun_vndr/lt")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/sun_vndr/lv",
+        path: "/share/X11/xkb/symbols/sun_vndr/lv",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/sun_vndr/lv")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/sun_vndr/nl",
+        path: "/share/X11/xkb/symbols/sun_vndr/nl",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/sun_vndr/nl")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/sun_vndr/no",
+        path: "/share/X11/xkb/symbols/sun_vndr/no",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/sun_vndr/no")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/sun_vndr/pl",
+        path: "/share/X11/xkb/symbols/sun_vndr/pl",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/sun_vndr/pl")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/sun_vndr/pt",
+        path: "/share/X11/xkb/symbols/sun_vndr/pt",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/sun_vndr/pt")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/sun_vndr/ro",
+        path: "/share/X11/xkb/symbols/sun_vndr/ro",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/sun_vndr/ro")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/sun_vndr/ru",
+        path: "/share/X11/xkb/symbols/sun_vndr/ru",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/sun_vndr/ru")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/sun_vndr/se",
+        path: "/share/X11/xkb/symbols/sun_vndr/se",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/sun_vndr/se")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/sun_vndr/sk",
+        path: "/share/X11/xkb/symbols/sun_vndr/sk",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/sun_vndr/sk")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/sun_vndr/solaris",
+        path: "/share/X11/xkb/symbols/sun_vndr/solaris",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/sun_vndr/solaris")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/sun_vndr/tr",
+        path: "/share/X11/xkb/symbols/sun_vndr/tr",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/sun_vndr/tr")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/sun_vndr/tw",
+        path: "/share/X11/xkb/symbols/sun_vndr/tw",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/sun_vndr/tw")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/sun_vndr/ua",
+        path: "/share/X11/xkb/symbols/sun_vndr/ua",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/sun_vndr/ua")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/sun_vndr/us",
+        path: "/share/X11/xkb/symbols/sun_vndr/us",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/sun_vndr/us")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/xfree68_vndr/amiga",
+        path: "/share/X11/xkb/symbols/xfree68_vndr/amiga",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/xfree68_vndr/amiga")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/symbols/xfree68_vndr/ataritt",
+        path: "/share/X11/xkb/symbols/xfree68_vndr/ataritt",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/symbols/xfree68_vndr/ataritt")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/types/README",
+        path: "/share/X11/xkb/types/README",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/types/README")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/types/basic",
+        path: "/share/X11/xkb/types/basic",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/types/basic")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/types/cancel",
+        path: "/share/X11/xkb/types/cancel",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/types/cancel")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/types/caps",
+        path: "/share/X11/xkb/types/caps",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/types/caps")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/types/complete",
+        path: "/share/X11/xkb/types/complete",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/types/complete")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/types/default",
+        path: "/share/X11/xkb/types/default",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/types/default")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/types/extra",
+        path: "/share/X11/xkb/types/extra",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/types/extra")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/types/iso9995",
+        path: "/share/X11/xkb/types/iso9995",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/types/iso9995")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/types/level5",
+        path: "/share/X11/xkb/types/level5",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/types/level5")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/types/mousekeys",
+        path: "/share/X11/xkb/types/mousekeys",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/types/mousekeys")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/types/nokia",
+        path: "/share/X11/xkb/types/nokia",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/types/nokia")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/types/numpad",
+        path: "/share/X11/xkb/types/numpad",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/types/numpad")),
     },
     InitFile {
-        path: "/usr/share/X11/xkb/types/pc",
+        path: "/share/X11/xkb/types/pc",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xkb/types/pc")),
     },
 ];
@@ -1613,7 +1628,30 @@ pub static LINKS: &[(&str, &str)] = &[
 ];
 
 /// Procura um arquivo pelo caminho exato. Retorna os bytes ou None.
+///
+/// Compatibilidade fofinha com binários que ainda têm /usr/share
+/// compilado dentro (fvwm, fontconfig, Xorg): o TipOS não tem /usr,
+/// então /usr/share/... é um apelido para /share/..., kyun~ <3
 pub fn find(path: &str) -> Option<&'static [u8]> {
+    if let Some(f) = find_exact(path) {
+        return Some(f);
+    }
+    if let Some(rest) = path.strip_prefix("/usr/share/") {
+        let mut buf = [0u8; 256];
+        let pre = b"/share/";
+        if pre.len() + rest.len() <= buf.len() {
+            buf[..pre.len()].copy_from_slice(pre);
+            buf[pre.len()..pre.len() + rest.len()].copy_from_slice(rest.as_bytes());
+            if let Ok(alias) = core::str::from_utf8(&buf[..pre.len() + rest.len()]) {
+                return find_exact(alias);
+            }
+        }
+    }
+    None
+}
+
+/// Busca exata, sem os apelidos de FHS.
+fn find_exact(path: &str) -> Option<&'static [u8]> {
     for f in FILES {
         if f.path == path {
             return Some(f.data);

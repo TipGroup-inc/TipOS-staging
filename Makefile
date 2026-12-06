@@ -11,11 +11,16 @@ ISO        := TipOS.iso
 
 # Userland do kernel Rust: o OvsbK embute o initramfs via OVSB_OS_ROOT.
 # Procura o repo irmão OvsbOs; se não achar, cai no modo stub (sem shell).
-OVSB_OS_ROOT ?= $(wildcard $(CURDIR)/../OvsbOs)
-KERNEL_ENV   := $(if $(OVSB_OS_ROOT),OVSB_OS_ROOT=$(OVSB_OS_ROOT),)
+# O overlay userland-tipos/ guarda o que o TipOS muda (tipsh + config do
+# fvwm com as cores pastel), sem sujar o repo do OvsbOs, hihi~ <3
+OVSB_OS_ROOT  ?= $(wildcard $(CURDIR)/../OvsbOs)
+USERLAND_DIR  := userland-tipos
+TIPOS_USERLAND := $(CURDIR)/$(USERLAND_DIR)
+KERNEL_ENV    := $(if $(OVSB_OS_ROOT),OVSB_OS_ROOT=$(OVSB_OS_ROOT),) \
+                 TIPOS_USERLAND=$(TIPOS_USERLAND)
 
 # Metas que sempre executam
-.PHONY: all kernel iso disk run run-curses run-test clean userland userland-bin test-symlinks test-elf-boot FORCE
+.PHONY: all kernel iso disk run run-curses run-test clean userland userland-bin test-symlinks test-elf-boot FORCE userland-tipos ovsb-userland
 
 # FORCE: disk.img é reconstruído em todo `make run*` — assim os 4 executáveis
 # embutidos (assets/x11-runtime.tar.gz) e o boot.conf mais recentes entram
@@ -25,9 +30,23 @@ FORCE:
 # all: kernel + ISO
 all: kernel iso
 
+# userland-tipos: compila o tipsh (shell renomeado) do overlay do TipOS.
+userland-tipos:
+	$(MAKE) -C $(USERLAND_DIR)
+
+# ovsb-userland: garante os ELFs/fontes/xkb do OvsbOs que o initramfs
+# embute. Se o repo irmão não existir, o kernel cai no modo stub.
+ovsb-userland:
+	@if [ -n "$(OVSB_OS_ROOT)" ] && [ -d "$(OVSB_OS_ROOT)/userland" ]; then \
+		$(MAKE) -C "$(OVSB_OS_ROOT)/userland"; \
+	else \
+		echo "AVISO: OvsbOs não encontrado — initramfs em modo stub, baka~ >_<"; \
+	fi
+
 # kernel: compila o kernel Rust do OvsbK ~ cargo build, kyun!
-# Passa OVSB_OS_ROOT pro build.rs embutir o userland do OvsbOs, hihi~
-kernel:
+# Passa OVSB_OS_ROOT (userland do OvsbOs) e TIPOS_USERLAND (overlay do
+# TipOS) pro build.rs embutir tudo no initramfs, hihi~
+kernel: ovsb-userland userland-tipos
 	$(KERNEL_ENV) $(MAKE) -C $(KERNEL_DIR)
 
 # iso: gera ISO bootável com o kernel.elf do OvsbK
@@ -79,6 +98,7 @@ run-test: all disk.img
 # clean: limpa build do kernel novo e do legado também, baka~ >_<
 clean:
 	$(MAKE) -C $(KERNEL_DIR) clean
+	$(MAKE) -C $(USERLAND_DIR) clean
 	$(MAKE) -C $(LEGACY_KERNEL_DIR) clean 2>/dev/null || true
 	rm -f $(ISO) disk.img
 	rm -rf build/

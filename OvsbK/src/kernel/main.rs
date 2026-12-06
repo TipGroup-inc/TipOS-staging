@@ -172,7 +172,7 @@ pub extern "C" fn serial_putchar(c: u8) {
 #[no_mangle]
 pub extern "C" fn kmain(_magic: u32, mb_info: u32) -> ! {
     serial_init();
-    serial_write_str("Hello World - OvsbOS ORRA (Rust kernel)\n");
+    serial_write_str("TipOS ~ kernel Rust OvsbK na área, moe moe kyun~ <3\n");
 
     // ── Fase 2: verifica a paginação do bootstrap e inicia o heap ──
     // O boot.asm montou PML4->PDP->PD (identidade de 1 GB, páginas de 2 MB)
@@ -182,18 +182,18 @@ pub extern "C" fn kmain(_magic: u32, mb_info: u32) -> ! {
     let hs = core::ptr::addr_of!(memory::__heap_start) as usize;
     let he = core::ptr::addr_of!(memory::__heap_end) as usize;
     let heap_mapped = paging::range_is_mapped(hs, he);
-    serial_write_str("Fase 2 - paginas: ");
+    serial_write_str("Fase 2 ~ paginas: ");
     serial_write_str(if tables_ok { "OK" } else { "FALHA" });
     serial_write_str(", heap mapeado: ");
     serial_write_str(if heap_mapped { "OK" } else { "FALHA" });
-    serial_write_str("\n");
+    serial_write_str(" ~ kyun!\n");
 
     memory::GLOBAL_ALLOCATOR.init(hs, he);
 
     // Teste básico do alocador (Box). A memória é devolvida à lista livre
     // quando `x` sai do escopo (seu destrutor roda; o `Box` não tem).
     let x: usize = Box::into_raw(Box::new(42)) as usize;
-    serial_write_str("Fase 2 OK - heap OK (Box::new(42) @ 0x");
+    serial_write_str("Fase 2 OK ~ heap no jeitinho (Box::new(42) @ 0x");
     serial_write_hex(x);
     serial_write_str(")\n");
 
@@ -232,7 +232,7 @@ pub extern "C" fn kmain(_magic: u32, mb_info: u32) -> ! {
         idt::init();
         compat::linux::star::init();
         keyboard::keyboard_init();
-        serial_write_str("Fase 3 - IDT/TSS/syscall OK\n");
+        serial_write_str("Fase 3 ~ IDT/TSS/syscall OK, tudo no lugar~\n");
 
         // ── Fase 4: drivers — PIC/IRQ, mouse PS/2, virtio-gpu/VESA ──
         drivers::pic::init();
@@ -243,16 +243,16 @@ pub extern "C" fn kmain(_magic: u32, mb_info: u32) -> ! {
         drivers::pit::init();
         drivers::pic::unmask_timer();
         let mouse_ok = drivers::ps2_mouse::mouse_init();
-        serial_write_str("Fase 4 - mouse PS/2: ");
-        serial_write_str(if mouse_ok { "OK" } else { "ausente" });
+        serial_write_str("Fase 4 ~ mouse PS/2: ");
+        serial_write_str(if mouse_ok { "OK, moe moe" } else { "ausente" });
         serial_write_str("\n");
         let vesa_rc = drivers::vesa::init(mb_info as usize);
-        serial_write_str("Fase 4 - framebuffer: ");
-        serial_write_str(if vesa_rc == 0 { "OK" } else { "FALHA" });
+        serial_write_str("Fase 4 ~ framebuffer: ");
+        serial_write_str(if vesa_rc == 0 { "OK, tela linda~" } else { "FALHA" });
         serial_write_str("\n");
         if vesa_rc == 0 {
             drivers::vesa::draw_test_pattern();
-            serial_write_str("Fase 4 - fb test pattern OK\n");
+            serial_write_str("Fase 4 ~ fb test pattern OK, kyun!\n");
         }
 
         // Processo de teste em Ring 3 (write + EFAULT + yield + syscall Linux + exit).
@@ -261,17 +261,17 @@ pub extern "C" fn kmain(_magic: u32, mb_info: u32) -> ! {
         if test_p.is_null() {
             panic!("sem PCB p/ user_test");
         }
-        // ── Fase 5: shell ELF do initramfs, como processo user separado ──
+        // ── Fase 5: tipsh (ELF do initramfs), como processo user separado ──
         // O user_test roda primeiro; quando sair, o escalonador chega ao
-        // shell (round-robin: init, child, user_test, shell).
-        let shell_pid = compat::linux::elf::spawn_elf("/bin/shell", &[b"/bin/shell"]);
-        serial_write_str("Fase 5 - shell ELF: ");
+        // tipsh (round-robin: init, child, user_test, tipsh).
+        let shell_pid = compat::linux::elf::spawn_elf("/bin/tipsh", &[b"/bin/tipsh"]);
+        serial_write_str("Fase 5 ~ tipsh ELF: ");
         if shell_pid != 0 {
-            serial_write_str("OK pid=");
+            serial_write_str("OK, pid=");
             serial_write_num(shell_pid);
-            serial_write_str("\n");
+            serial_write_str(" ~ hihi!\n");
         } else {
-            serial_write_str("FALHA (initramfs/ELF)\n");
+            serial_write_str("FALHA (initramfs/ELF), baka~ >_<\n");
         }
         process::set_current_pid((*test_p).pid);
         // Watchpoint de hardware (debug do crash xstart 2026-12-04):
