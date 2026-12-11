@@ -921,15 +921,15 @@ void syscall_handler(uint64_t *regs) {
 
     /* ~~ Linux clone (56) ~ threads do musl! ~~
      * ATENÇÃO args: clone é identity-mapped, então o Zig NÃO move
-     * r10->rcx. Assinatura Linux: clone(flags, stack, ptid, tls,
-     * ctid) = rdi, rsi, rdx, r10, r8. No frame: regs[4],regs[3],
-     * regs[2],regs[7],regs[5]. LER DIRETO DOS REGS!~~ */
+     * r10->rcx. musl x86_64/clone.s: rdi=flags, rsi=stack, rdx=ptid,
+     * r10=ctid, r8=tls, r9=fn. No frame: regs[4], regs[3], regs[2],
+     * regs[7], regs[5], regs[6]. LER DIRETO DOS REGS~ */
     case 56: {
         uint64_t flags_ = regs[4];
         uint64_t newsp_ = regs[3];
         uint64_t ptid_  = regs[2];
-        uint64_t tls_   = regs[7];
-        uint64_t ctid_  = regs[5];
+        uint64_t ctid_  = regs[7];   /* r10 = child_tid (a4) */
+        uint64_t tls_   = regs[5];   /* r8  = tls       (a5) */
         int cpid = proc_clone_thread(flags_, newsp_, ptid_, ctid_, tls_, regs);
         ret = (cpid < 0) ? (uint64_t)-1 : (uint64_t)cpid;
         break;
