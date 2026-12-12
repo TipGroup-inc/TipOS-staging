@@ -72,8 +72,8 @@ fn align_up(v: usize, a: usize) -> usize {
 /// o frame de retorno da syscall de algum processo e destruido e o
 /// `iretq` pula p/ 0. Imprime o site e para — nao e para acontecer.
 fn zero_overlap_guard(site: &str, addr: usize, size: usize) {
-    const KSTACK_ARENA: usize = crate::process::KERNEL_STACK_ARENA;
-    const KSTACK_END: usize = KSTACK_ARENA + crate::process::KERNEL_STACK_ARENA_USED;
+    let KSTACK_ARENA: usize = crate::process::kstack_base();
+    let KSTACK_END: usize = KSTACK_ARENA + crate::process::KERNEL_STACK_ARENA_USED;
     // Overflow no `addr + size` tambem e tratado como overlap (um
     // tamanho gigante vindo do userland zeraria a RAM inteira).
     let end = match addr.checked_add(size) {

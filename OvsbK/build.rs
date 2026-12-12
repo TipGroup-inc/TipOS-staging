@@ -166,13 +166,16 @@ fn main() {
     // futextest: teste da fila de espera do futex + timeout.
     let futextest =
         pick_file(&[&tipos_root.join("build/futextest.elf")], &out_dir, "build/futextest.elf");
+    // jvm: libjvm linkado (stripped) p/ o bring-up do HotSpot no TipOS.
+    let jvm = pick_file(&[&tipos_root.join("build/jvm.elf")], &out_dir, "build/jvm.elf");
     println!("cargo:rustc-env=TIPOS_SHELL_DATA={}", shell_data.display());
     println!("cargo:rustc-env=TIPOS_FVWM_CONFIG={}", fvwm_config.display());
     println!("cargo:rustc-env=TIPOS_INIT={}", init_script.display());
     println!("cargo:rustc-env=TIPOS_SIGTEST={}", sigtest.display());
     println!("cargo:rustc-env=TIPOS_FUTEXTEST={}", futextest.display());
+    println!("cargo:rustc-env=TIPOS_JVM={}", jvm.display());
     println!("cargo:rerun-if-env-changed=TIPOS_USERLAND");
-    for p in [&shell_data, &fvwm_config, &init_script, &sigtest, &futextest] {
+    for p in [&shell_data, &fvwm_config, &init_script, &sigtest, &futextest, &jvm] {
         println!("cargo:rerun-if-changed={}", p.display());
     }
 }

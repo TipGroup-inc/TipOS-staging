@@ -1,0 +1,106 @@
+// TipOS :: tipos_start.cpp - inicialização do libjvm no TipOS: TLS por
+// thread a partir do PT_TLS do próprio executável (via auxv) e o launcher
+// que chama JNI_CreateJavaVM.
+//
+// **Caminho do Codigo:** `userland-tipos/hotspot/os_tipos/tipos_start.cpp`
+
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+#include <jni.h>
+
+#include "tipos_abi.hpp"
+
+namespace {
+
+// auxv do Linux/TipOS
+enum : unsigned long {
+  AT_NULL = 0,
+  AT_PHDR = 3,
+  AT_PHENT = 4,
+  AT_PHNUM = 5,
+};
+
+// ELF
+constexpr uint32_t PT_TLS = 7;
+
+uint64_t auxv_get(unsigned long* sp, unsigned long type) {
+  unsigned long argc = sp[0];
+  unsigned long* p = sp + 1 + argc + 1; // pula argc/argv e o NULL
+  while (*p) p++;                       // envp
+  p++;                                 // NULL do envp
+  while (p[0] != AT_NULL) {
+    if (p[0] == type) return p[1];
+    p += 2;
+  }
+  return 0;
+}
+
+uint64_t align_up(uint64_t v, uint64_t a) {
+  return a <= 1 ? v : (v + a - 1) & ~(a - 1);
+}
+
+/// Monta o bloco TLS da thread principal e aponta o FS.base pra ele.
+/// x86_64 usa o modelo "variant II": o bloco TLS fica ABAIXO do thread
+/// pointer (TCB). O linker computa @tpoff = offset - memsz; então
+/// TP = bloco + align_up(memsz, align).
+void tls_init(unsigned long* sp) {
+  uint64_t phdr = auxv_get(sp, AT_PHDR);
+  uint64_t phent = auxv_get(sp, AT_PHENT);
+  uint64_t phnum = auxv_get(sp, AT_PHNUM);
+  if (phdr == 0 || phent == 0 || phnum == 0) {
+    return;
+  }
+  for (uint64_t i = 0; i < phnum; i++) {
+    const uint8_t* ph = reinterpret_cast<const uint8_t*>(phdr + i * phent);
+    uint32_t type = *reinterpret_cast<const uint32_t*>(ph);
+    if (type != PT_TLS) continue;
+    uint64_t vaddr = *reinterpret_cast<const uint64_t*>(ph + 16);
+    uint64_t filesz = *reinterpret_cast<const uint64_t*>(ph + 32);
+    uint64_t memsz = *reinterpret_cast<const uint64_t*>(ph + 40);
+    uint64_t align = *reinterpret_cast<const uint64_t*>(ph + 48);
+    // TCB de 0x100 bytes acima do TP (o kernel grava o tid em fs:0x30).
+    uint64_t total = align_up(memsz, align ? align : 8) + 0x100;
+    long blk = tipos_abi::mmap(nullptr, total, tipos_abi::PROT_READ | tipos_abi::PROT_WRITE,
+                              tipos_abi::MAP_PRIVATE | tipos_abi::MAP_ANONYMOUS, -1, 0);
+    if (blk < 0 && blk > -4096) return;
+    uint8_t* block = reinterpret_cast<uint8_t*>(blk);
+    memcpy(block, reinterpret_cast<const void*>(vaddr), filesz);
+    uint64_t tp = reinterpret_cast<uint64_t>(block) + align_up(memsz, align ? align : 8);
+    tipos_abi::set_tls(reinterpret_cast<void*>(tp));
+    return;
+  }
+}
+
+} // namespace
+
+/// Chamado pelo _start (tipos_start.S). Nunca retorna.
+extern "C" void tipos_start_c(unsigned long* sp) {
+  ::printf("tipos: _start sp=%p argc=%lu\n", (void*)sp, sp[0]);
+  tls_init(sp);
+  ::printf("tipos: tls ok\n");
+
+  // Launcher mínimo: cria a VM com opções de bring-up e tenta uma classe.
+  JavaVMOption opts[5];
+  int n = 0;
+  opts[n++].optionString = const_cast<char*>("-Xmx64m");
+  opts[n++].optionString = const_cast<char*>("-XX:+UseSerialGC");
+  opts[n++].optionString = const_cast<char*>("-Xcomp");
+  opts[n++].optionString = const_cast<char*>("-XX:-ImplicitNullChecks");
+  JavaVMInitArgs args;
+  args.version = JNI_VERSION_24;
+  args.nOptions = n;
+  args.options = opts;
+  args.ignoreUnrecognized = JNI_TRUE;
+
+  JavaVM* vm = nullptr;
+  JNIEnv* env = nullptr;
+  ::printf("tipos: JNI_CreateJavaVM...\n");
+  jint r = JNI_CreateJavaVM(&vm, reinterpret_cast<void**>(&env), &args);
+  ::printf("tipos: JNI_CreateJavaVM -> %d\n", (int)r);
+  if (r == JNI_OK && env != nullptr) {
+    jclass obj = env->FindClass("java/lang/Object");
+    ::printf("tipos: FindClass(java/lang/Object) -> %p\n", (void*)obj);
+  }
+  tipos_abi::exit(0);
+}

@@ -9,15 +9,15 @@ endereços fixos altos (FvwmPager termina em ~0x354908e0).
 
 | Recurso | Mínimo | Recomendado | Por quê |
 |---|---|---|---|
-| RAM | **~184 MiB** (medido) | **1024 MiB** | O kernel (base 0x06800000 + initramfs enxuto) precisa caber no GRUB; o desktop usa mapeamento dinâmico |
+| RAM | **~200 MiB** (medido, com a JVM embutida) | **1024 MiB** | O kernel (base 0x06800000 + initramfs enxuto) precisa caber no GRUB; o desktop usa mapeamento dinâmico |
 | Vídeo | VESA/VBE linear framebuffer (QEMU `-vga std`) | idem, 1024x768x32 | Xfbdev abre `/dev/fb0` e faz `mmap` |
 | Entrada | PS/2 ou evdev (`/dev/input/event0/1`) | idem | Xfbdev com `-mouse evdev -keybd evdev` |
 | Disco | opcional para o desktop | idem | o desktop vive no initramfs |
 
-O `Makefile` usa `RUN_RAM ?= 1024M`. Dá pra rodar com `-m 184M`, mas a
+O `Makefile` usa `RUN_RAM ?= 1024M`. Dá pra rodar com `-m 200M`, mas a
 folga some.
 
-## Por que 184 MiB cabe
+## Por que ~200 MiB cabe
 
 Os ELFs do desktop são ET_EXEC em endereços fixos:
 
@@ -60,8 +60,8 @@ Boot headless com o log serial (fvwm, módulos, st, xwallpaper):
 
 | `-m` | resultado |
 |---|---|
-| 168M / 176M | nada no serial: **o GRUB não carrega o kernel** |
-| 184M | desktop completo |
+| 168M / 176M / 192M | nada no serial: **o GRUB não carrega o kernel** |
+| 200M | desktop completo (o /bin/jvm de 14 MB embutido custa ~16 MB de piso; sem ele 184M) |
 | 208M / 240M / 256M | desktop completo |
 | 1024M | desktop completo (caminho identity puro) |
 
@@ -83,7 +83,7 @@ grep -E 'Fase 4 ~ RAM|desktop no ar|MAP-ENOMEM' build/boot.log
 Screenshot sem janela gráfica:
 
 ```bash
-qemu-system-x86_64 -boot order=d -cdrom TipOS.iso -m 184M \
+qemu-system-x86_64 -boot order=d -cdrom TipOS.iso -m 200M \
   -display none -monitor unix:/tmp/mon,server,nowait &
 sleep 25
 echo 'screendump /tmp/shot.ppm' | socat - unix-connect:/tmp/mon

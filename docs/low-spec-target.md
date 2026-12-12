@@ -5,8 +5,8 @@ retrô de **10 MHz** e **230 MB de RAM**. Atualizado no mesmo dia.
 
 ## Resultado: 230 MB batido com folga
 
-O desktop completo sobe com **184 MiB** de RAM (medido), contra os
-~896 MiB de antes. A meta de 230 MB está cumprida, kyun~ <3
+O desktop completo sobe com **200 MiB** de RAM (medido, com a JVM embutida;
+184 MiB sem ela), contra os ~896 MiB de antes. A meta de 230 MB está cumprida, kyun~ <3
 
 ## Gerenciador de tarefas (MLFQ) — feito
 
@@ -40,7 +40,7 @@ debug e evitar varredura completa da lista quando possível.
    o piso real de RAM (em 208 MiB o kernel alocava stack em RAM
    inexistente e explodia).
 
-Limiar medido: 176M não boota (GRUB), **184M sobe o desktop**, 1024M
+Limiar medido: 192M não boota (GRUB), **200M sobe o desktop**, 1024M
 segue igual. Detalhes em `desktop-requirements.md`.
 
 ## Próximos passos possíveis (se quiser descer mais)
@@ -53,5 +53,5 @@ segue igual. Detalhes em `desktop-requirements.md`.
 
 ## Estado atual
 
-- RAM mínima medida do desktop: **184 MiB** (recomendado 1024 MiB).
+- RAM mínima medida do desktop: **200 MiB** com a JVM embutida (184 sem; recomendado 1024 MiB).
 - MLFQ no lugar e testado com o desktop completo no QEMU.

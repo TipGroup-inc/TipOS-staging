@@ -342,6 +342,13 @@ static void run_command(char *line) {
         long r = sys_execve("/bin/sigtest", argv);
         print("execve /bin/sigtest falhou\n");
         (void)r;
+    } else if (streq(line, "jvm")) {
+        // Bring-up do HotSpot: libjvm linkado (entry _start -> TLS ->
+        // JNI_CreateJavaVM). Ver userland-tipos/hotspot/PORT.md.
+        char *argv[] = { "/bin/jvm", NULL };
+        long r = sys_execve("/bin/jvm", argv);
+        print("execve /bin/jvm falhou\n");
+        (void)r;
     } else if (streq(line, "futextest")) {
         // Teste da fila de espera do futex + timeout.
         char *argv[] = { "/bin/futextest", NULL };

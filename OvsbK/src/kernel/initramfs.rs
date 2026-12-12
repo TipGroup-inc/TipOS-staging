@@ -100,6 +100,12 @@ pub static FILES: &[InitFile] = &[
         data: include_bytes!(env!("TIPOS_FUTEXTEST")),
     },
     InitFile {
+        // HotSpot linkado pro TipOS (stripped) - bring-up do JVM.
+        // Fonte: userland-tipos/hotspot (make -f ... link).
+        path: "/bin/jvm",
+        data: include_bytes!(env!("TIPOS_JVM")),
+    },
+    InitFile {
         path: "/bin/x11",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/build/x11.elf")),
     },

@@ -120,7 +120,8 @@ OUR_OBJS := $(OBJ)/our/os_tipos.o $(OBJ)/our/os_tipos_extra.o \
             $(OBJ)/our/link_stubs.o \
             $(OBJ)/our/tipos_libc.o $(OBJ)/our/tipos_libc_str.o \
             $(OBJ)/our/tipos_libc_math.o $(OBJ)/our/tipos_libc_ext.o \
-            $(OBJ)/our/tipos_setjmp.o \
+            $(OBJ)/our/tipos_setjmp.o $(OBJ)/our/tipos_start.o \
+            $(OBJ)/our/tipos_start_asm.o \
             $(OBJ)/our/tipos_x86_64.o $(OBJ)/our/safefetch_tipos_x86_64.o
 
 OBJS := $(FULLSRCS:%.cpp=$(OBJ)/%.o) $(OUR_OBJS)
@@ -191,7 +192,7 @@ lib: wave
 LINK_ADDR ?= 0x38000000
 link: lib
 	$(CXX) -nostdlib -static -no-pie -Wl,--build-id=none \
-	  -Wl,-Ttext=$(LINK_ADDR) -Wl,-e,JNI_CreateJavaVM \
+	  -Wl,-Ttext=$(LINK_ADDR) -Wl,-e,_start \
 	  -Wl,--whole-archive $(OUT)/libjvm.a -Wl,--no-whole-archive \
 	  $(shell $(CXX) -print-libgcc-file-name) -o $(OUT)/libjvm.elf
 	@echo "link: $(OUT)/libjvm.elf em $(LINK_ADDR)"

@@ -229,6 +229,11 @@ pub extern "C" fn kmain(_magic: u32, mb_info: u32) -> ! {
 
     memory::GLOBAL_ALLOCATOR.init(hs, he);
 
+    // Arena de stacks de kernel logo acima do heap (alinhada a 2 MB): o
+    // kernel cresce (a JVM embutida por exemplo) e a arena não pode ficar
+    // por baixo do .bss/heap, baka~ >_<
+    process::set_kstack_base((he + 0x1F_FFFF) & !0x1F_FFFF);
+
     // Fecha os primeiros 64 KB do espaço de endereço: o identity map do
     // bootstrap cobre 0..1 GB, então escrever em NULL não faultava (ia
     // pro IVT da BIOS). O HotSpot usa null checks (SIGSEGV) e qualquer
@@ -317,18 +322,19 @@ pub extern "C" fn kmain(_magic: u32, mb_info: u32) -> ! {
             // a arena de stacks de kernel, e a folga baixa entre o fim
             // do X (~8,6 MB) e 0x02000000 (antes do hello em 0x02100000).
             paging::set_ram_limit(ram_mib * 1024 * 1024);
-            frames::add_region(he, process::KERNEL_STACK_ARENA);
+            frames::add_region(he, process::kstack_base());
             frames::add_region(
-                process::KERNEL_STACK_ARENA + process::KERNEL_STACK_ARENA_USED,
+                process::kstack_base() + process::KERNEL_STACK_ARENA_USED,
                 paging::ram_limit(),
             );
             frames::add_region(0x00A0_0000, 0x0200_0000);
             serial_write_str("Fase 4 ~ RAM: ");
             serial_write_num(ram_mib);
             serial_write_str(" MiB");
-            // ~184 MiB é o piso medido (176M nem o GRUB carrega; 184M
-            // sobe o desktop inteiro). A tag não conta o primeiro MiB.
-            if ram_mib < 180 {
+            // ~200 MiB é o piso medido com a JVM embutida (192M nem o
+            // GRUB carrega; 200M sobe o desktop inteiro). A tag não conta
+            // o primeiro MiB.
+            if ram_mib < 199 {
                 serial_write_str(" ~ POUCA! abaixo de ~184M o GRUB pode nao carregar o kernel, baka~ >_<\n");
             } else {
                 serial_write_str(" ~ ok, cabe o desktop, kyun!\n");

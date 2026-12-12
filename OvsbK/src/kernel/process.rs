@@ -281,13 +281,21 @@ pub const USER_STACK_ARENA_SIZE: usize = 0x10000;
 const USER_STACK_SLOTS: usize = 0x0040_0000 / USER_STACK_ARENA_SIZE;
 /// Arena de stacks de kernel: 8 KB por processo, 64 slots.
 ///
-/// Ficava em 0x0E000000 (224 MiB) "depois da imagem do kernel". Com o
-/// initramfs enxuto (2026-12-12) a imagem + bss + heap terminam antes de
-/// ~0x09B0_0000 e os 224 MiB viravam o piso REAL de RAM do sistema: em
-/// 208 MiB o kernel alocava stack de kernel em RAM inexistente e
-/// explodia com EXC ilegível. Agora fica em 0x0A000000 (160 MiB), logo
-/// acima do kernel, abaixo do piso. Se o kernel crescer, suba isso!
-pub const KERNEL_STACK_ARENA: usize = 0x0A00_0000;
+/// Base da arena de stacks de kernel. NÃO é constante: o kmain calcula
+/// logo acima do heap (`__heap_end` alinhado a 2 MB) e chama
+/// set_kstack_base. Já foi 0x0E000000 (224 MiB) fixo "depois da imagem do
+/// kernel" e virava o piso REAL de RAM do sistema (em 208 MiB o kernel
+/// alocava stack em RAM inexistente e explodia). Fixo de novo só se o
+/// kernel crescer além do valor calculado - por isso é dinâmico, hihi~
+static mut KSTACK_BASE: usize = 0x0A00_0000; // default até o kmain ajustar
+
+pub fn kstack_base() -> usize {
+    unsafe { KSTACK_BASE }
+}
+
+pub fn set_kstack_base(base: usize) {
+    unsafe { KSTACK_BASE = base & !0xFFF };
+}
 pub const KERNEL_STACK_ARENA_SIZE: usize = 0x2000;
 /// 512 KB de arena / 8 KB = 64 stacks simultâneas.
 const KERNEL_STACK_SLOTS: usize = 0x0008_0000 / KERNEL_STACK_ARENA_SIZE;
@@ -328,7 +336,7 @@ pub unsafe fn alloc_kernel_stack() -> usize {
     for i in 0..KERNEL_STACK_SLOTS {
         if !KERNEL_STACK_USED[i] {
             KERNEL_STACK_USED[i] = true;
-            return KERNEL_STACK_ARENA + (i + 1) * KERNEL_STACK_ARENA_SIZE;
+            return kstack_base() + (i + 1) * KERNEL_STACK_ARENA_SIZE;
         }
     }
     panic!("arena de stacks de kernel cheia (free_kernel_stack faltando?)");
@@ -336,10 +344,9 @@ pub unsafe fn alloc_kernel_stack() -> usize {
 
 /// Devolve uma stack de kernel pro slot (no reap do processo).
 pub unsafe fn free_kernel_stack(top: usize) {
-    if top > KERNEL_STACK_ARENA
-        && top <= KERNEL_STACK_ARENA + KERNEL_STACK_SLOTS * KERNEL_STACK_ARENA_SIZE
-    {
-        let i = (top - KERNEL_STACK_ARENA) / KERNEL_STACK_ARENA_SIZE - 1;
+    let base = kstack_base();
+    if top > base && top <= base + KERNEL_STACK_SLOTS * KERNEL_STACK_ARENA_SIZE {
+        let i = (top - base) / KERNEL_STACK_ARENA_SIZE - 1;
         KERNEL_STACK_USED[i] = false;
     }
 }
@@ -1521,8 +1528,8 @@ pub unsafe fn scheduler() {
                     // de stacks, na cauda da arena anon — o tamanho
                     // denuncia o escritor) e sobe do topo idem.
                     // Limites da região de stacks de kernel (só p/ o dump).
-                    let arena_lo = KERNEL_STACK_ARENA;
-                    let arena_hi = KERNEL_STACK_ARENA + KERNEL_STACK_ARENA_USED;
+                    let arena_lo = kstack_base();
+                    let arena_hi = kstack_base() + KERNEL_STACK_ARENA_USED;
                     let mut lo = top;
                     while lo > arena_lo {
                         if *(lo as *const usize).sub(1) != 0 {
