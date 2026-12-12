@@ -352,6 +352,21 @@ fn init_thread() -> ! {
     // subia no tempo do teste. Com mascara (potencia de 2) nao ha
     // divisao e o ciclo volta a milhares por segundo.
     let mut n: u32 = 0;
+    // Flush periodico do display POR TEMPO (2026-12-05): o flush do
+    // tick_hook so dispara a cada 200k syscalls, e com o desktop parado
+    // o sistema faz pouquissimas syscalls (X bloqueado em poll, shell
+    // estacionado em read) — medido: 5 flushes no boot inteiro e ZERO
+    // em 60 s parado + entrada; a tela congelava no padrao da Fase 4
+    // mesmo com o fb contendo o desktop (PC sob KVM e screendump
+    // local). O flush aqui e por tempo (PIT, 100 ms = 10 Hz),
+    // independente da taxa de syscalls. O try_lock em scanout_flush
+    // serializa com o flush do tick_hook (um desiste, nao gira).
+    // (O flush tinha sido removido daqui em 2026-12-04 por "nao
+    // atualizar o display" — na epoca o flush usava buffers na stack
+    // do chamador, que travavam o TRANSFER, e nao havia try_lock: dois
+    // contextos flushando corrompiam a fila. Ambos estao corrigidos
+    // desde entao — buffers estaticos em BSS + FlushGuard/CtrlqGuard.)
+    let mut last_flush_ms: u64 = 0;
     loop {
         n = n.wrapping_add(1);
         if n & 0xFFFF == 0 {
@@ -360,12 +375,13 @@ fn init_thread() -> ! {
             }
             keyboard::keyboard_poll();
             drivers::ps2_mouse::poll_hw();
-            // Flush do display REMOVIDO daqui (2026-12-04): o flush
-            // periodico do init_thread nao atualiza o display (screendump
-            // parado na Fase 4 mesmo com o fb contendo o stipple e os
-            // comandos completando); o flush voltou para o tick_hook
-            // (contexto da syscall, que funcionava em 02:27), com
-            // try_lock em scanout_flush contra a concorrencia.
+            let now_ms = drivers::pit::now_ms();
+            if now_ms.wrapping_sub(last_flush_ms) >= 100
+                && drivers::vesa::is_virtio()
+            {
+                last_flush_ms = now_ms;
+                let _ = drivers::vesa::flush();
+            }
         }
     }
 }

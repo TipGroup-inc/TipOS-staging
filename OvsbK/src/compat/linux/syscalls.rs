@@ -1655,7 +1655,7 @@ fn write_fix_screeninfo(arg: usize, info: &crate::drivers::vesa::FbInfo) {
     w16(arg, 72, 0); // capabilities
 }
 
-fn ioctl_tty(_fd: usize, cmd: usize, arg: usize) -> u64 {
+pub(crate) fn ioctl_tty(_fd: usize, cmd: usize, arg: usize) -> u64 {
     match cmd {
         0x5401 => {
             // TCGETS: struct termios (60 bytes, offsets verificados no host).

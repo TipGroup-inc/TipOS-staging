@@ -904,6 +904,22 @@ pub(crate) fn do_ioctl(fd: usize, cmd: usize, arg: usize) -> usize {
                 errno(-38)
             }
         }
+        Some(_) if fd <= 2 => {
+            // stdin/stdout/stderr (fd 0..2) nao tem entrada real na
+            // tabela (FD_FIRST = 3; o fd_get sempre devolve Some p/
+            // fd < 128, entao o braco None abaixo e inalcancavel p/
+            // eles): ioctls de TTY (TCGETS/TCSETS/TIOCGWINSZ/...) vao
+            // p/ o ioctl_tty do compat Linux — o mesmo que o
+            // do_ioctl_linux faz no final. E o que poe o stdin do
+            // shell em modo raw (o ash faz o mesmo pelo caminho
+            // Linux); sem isso o shell nao consegue ecoar o que e
+            // digitado ao digitar (bug 2026-12-05: o usuario digitava
+            // e nada aparecia ate o Enter — o read canonico nao ecoa
+            // no framebuffer, e o backspace era engolido pela edicao
+            // canonica do kernel). (A primeira versao deste fix
+            // colocou o roteamento no braco None — codigo morto.)
+            crate::compat::linux::syscalls::ioctl_tty(fd, cmd, arg) as usize
+        }
         Some(_) => errno(-25), // ENOTTY
         None => errno(-9),
     }

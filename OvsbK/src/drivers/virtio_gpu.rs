@@ -459,7 +459,19 @@ static mut CTRLQ_MEM: Aligned16k = Aligned16k([0; 16384]);
 static mut CURSORQ_MEM: Aligned16k = Aligned16k([0; 16384]);
 /// Scanout do display (1280x800 x 4 bytes = 4 MB, BSS). E o buffer que
 /// o vesa.rs expoe como /dev/fb0; o host o exibe apos TRANSFER+FLUSH.
-static mut SCANOUT_PIXELS: [u32; 1280 * 800] = [0; 1280 * 800];
+/// REDZONE (2026-12-06): +1 MB de folga APOS o fb visivel. O Xfbdev
+/// escreve alem do fim do fb (fbBlt copia uma faixa de 4 px que
+/// comeca em fb+4.096.000 — a borda de uma janela no canto inferior
+/// direito "embrulha" p/ a linha 800, que nao existe) e, sem a folga,
+/// esse write caia em cima de DISPLAY_W/H — o primeiro u32 apos o
+/// fb — corrompendo as dimensoes p/ 0x5F5F5F/0x1B2268 e fazendo o
+/// TRANSFER_TO_HOST_2D ser rejeitado com ERR_INVALID_PARAMETER
+/// (0x1205), de modo que o display nunca atualizava apos o boot
+/// (o desktop subia mas a tela ficava no padrao da Fase 4). Com a
+/// folga, o overrun do X cai no padding (inofensivo) e o DISPLAY_W/H
+/// fica 1 MB depois do fim do fb. O attach/mmap continuam limitados
+/// aos 4.096.000 bytes visiveis; so o array em BSS e maior.
+static mut SCANOUT_PIXELS: [u32; 1280 * 800 + 262_144] = [0; 1280 * 800 + 262_144];
 static mut CURSOR_PIXELS: [u32; CURSOR_SIZE * CURSOR_SIZE] = [0; CURSOR_SIZE * CURSOR_SIZE];
 
 static mut COMMON: usize = 0; // VA do common config (janela MMIO)
@@ -1004,7 +1016,13 @@ fn cursor_setup(initial_x: i32, initial_y: i32) -> i32 {
     update.pos.scanout_id = 0;
     update.pos.x = ix as u32;
     update.pos.y = iy as u32;
-    update.resource_id = 2;
+    // Cursor ESCONDIDO (resource_id = 0): o kernel nunca move o cursor
+    // de hardware — nada chama vesa::cursor_move — entao ele ficava
+    // congelado em (640,400) e o SDL mostrava essa seta parada como o
+    // ponteiro do mouse, enquanto o cursor de software do X (I-beam)
+    // se movia em outro lugar: dois cursores, o visivel parado. Com o
+    // cursor de hardware escondido, o unico ponteiro e o do X.
+    update.resource_id = 0;
     unsafe {
         if vq_fire(&mut *core::ptr::addr_of_mut!(CURSORQ), &mut update as *mut _ as *mut u8, core::mem::size_of::<UpdateCursor>() as u32) < 0 {
             serial_write_str("[VG] CURSOR_UPDATE_CURSOR failed\n");
@@ -1526,6 +1544,16 @@ pub fn scanout_flush() -> i32 {
         if DISPLAY_W == 0 || DISPLAY_H == 0 {
             return -1;
         }
+        // Defesa (2026-12-06): o DISPLAY_W/H ja foi corrompido por
+        // write alem do fb (ver SCANOUT_PIXELS/redzone); se um dia
+        // voltar a sair do range valido, o rect do transfer nao pode
+        // ir com lixo p/ o QEMU (ele rejeita com 0x1205 e o display
+        // congela). O display suportado e fixo em 1280x800 (o init
+        // rejeita outro tamanho), entao fora do range usa 1280x800.
+        let (dw, dh) = (
+            if DISPLAY_W == 0 || DISPLAY_W > 1280 { 1280 } else { DISPLAY_W },
+            if DISPLAY_H == 0 || DISPLAY_H > 800 { 800 } else { DISPLAY_H },
+        );
         // Re-SET_SCANOUT periodico (2026-12-04): o flush (TRANSFER+
         // FLUSH) do init funciona e exibe o padrao da Fase 4, mas os
         // flushes posteriores nao atualizam o display (o screendump fica
@@ -1542,8 +1570,8 @@ pub fn scanout_flush() -> i32 {
             scanout.hdr.ty = CMD_SET_SCANOUT;
             scanout.hdr.flags = 0; // sem fence (teste 2026-12-04)
             scanout.hdr.fence_id = 0;
-            scanout.r.w = DISPLAY_W;
-            scanout.r.h = DISPLAY_H;
+            scanout.r.w = dw;
+            scanout.r.h = dh;
             scanout.scanout_id = 0;
             scanout.resource_id = 1;
             let _ = vg_cmd_checked(
@@ -1559,8 +1587,8 @@ pub fn scanout_flush() -> i32 {
         transfer.hdr.ty = CMD_TRANSFER_TO_HOST_2D;
         transfer.hdr.flags = 0; // sem fence (teste 2026-12-04)
         transfer.hdr.fence_id = 0;
-        transfer.r.w = DISPLAY_W;
-        transfer.r.h = DISPLAY_H;
+        transfer.r.w = dw;
+        transfer.r.h = dh;
         transfer.resource_id = 1;
         if vg_cmd_checked(
             transfer as *mut _ as *mut u8,
@@ -1578,8 +1606,8 @@ pub fn scanout_flush() -> i32 {
         flush_msg.hdr.ty = CMD_RESOURCE_FLUSH;
         flush_msg.hdr.flags = 0; // sem fence (teste 2026-12-04)
         flush_msg.hdr.fence_id = 0;
-        flush_msg.r.w = DISPLAY_W;
-        flush_msg.r.h = DISPLAY_H;
+        flush_msg.r.w = dw;
+        flush_msg.r.h = dh;
         flush_msg.resource_id = 1;
         if vg_cmd_checked(
             flush_msg as *mut _ as *mut u8,
