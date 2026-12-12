@@ -28,17 +28,12 @@
 - **`tipos-tutorial.md`** e **`tipos-dev-stack.md`** — desenvolvimento.
 - **`KANBAN.md`** — fluxo do projeto.
 
-## 🧱 Legado (OvsbMk C/Zig)
-
-- **`KERNEL.md`** — documentação completa do kernel antigo (C11 + NASM +
-  Zig). Continua valendo para o `OvsbMk/`, que fica guardado como legado;
-  **não** descreve o kernel Rust atual.
-
 ## 🕰️ Processos do desenvolvimento → `processos/`
 
 Crônicas (caçada do Xorg/XKB, debug do X11), manuais, estudos e planos
-antigos (Kora, visão, equipes, Doca). São contexto histórico: não são
-referência do código de hoje. Índice completo em
+antigos (Kora, visão, equipes, Doca) e a documentação do kernel legado
+OvsbMk (`KERNEL.md`, removido do repo em 2026-12-12). São contexto
+histórico: não são referência do código de hoje. Índice completo em
 [`processos/README.md`](processos/README.md).
 
 ## 📊 UML — Diagramas do projeto

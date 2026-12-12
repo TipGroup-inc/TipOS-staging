@@ -1,17 +1,17 @@
 # TipOS v0.7.6.0
 
 Sistema operacional x86-64 com kernel **OvsbK em Rust** (`no_std`). O
-antigo **OvsbMk** (C + ASM + Zig) fica guardado como legado~. Roda
+antigo **OvsbMk** (C + ASM + Zig) foi removido do repo em 2026-12-12 ~
+o histórico dele fica no git e em `docs/processos/KERNEL.md`. Roda
 binários **ELF64 static-PIE ligados com musl** (compatibilidade Linux
 x86-64) — inclusive o **Xfbdev**, o **fvwm** e o **st**, formando o
 desktop do TipOS.
 
 ```
 /
-├── OvsbK/            ─── KERNEL ATUAL (ring 0) ─── Rust puro (no_std)
-├── OvsbMk/           ─── kernel legado        ─── C + ASM + Zig (só descanso~)
-├── userland-tipos/   ─── overlay do TipOS      ─── tipsh, fvwm-config, etc-init
-└── src/userland/     ─── userland legada       ─── C freestanding (Mach-O)
+├── OvsbK/            ─── KERNEL (ring 0)   ─── Rust puro (no_std)
+├── userland-tipos/   ─── overlay do TipOS  ─── tipsh, fvwm-config, etc-init
+└── src/userland/     ─── userland legada   ─── C freestanding (Mach-O)
 ```
 
 ## Subsystems
@@ -41,14 +41,8 @@ desktop do TipOS.
 - **tipsh**: shell do TipOS (fork do shell do OvsbOs) que lê `/etc/init`
   no boot e orquestra a inicialização
 
-### OvsbMk — Kernel legado (C + ASM + Zig)
-Preservado como referência histórica (não é mais o kernel do boot).
-Continua com boot GRUB2, ring 3, VFS ext2/FAT32, drivers ATA/PCI/Virtio,
-GUI VESA/OWT, shell MkM> etc. A documentação completa dele é o
-`docs/KERNEL.md`.
-
 ### src/userland — Userland legada
-- libc freestanding do OvsbMk: stdio, stdlib (malloc), string, ctype, TUI
+- libc freestanding da userland antiga: stdio, stdlib (malloc), string, ctype, TUI
 - Programas: graphy (editor TUI); disp-wm e term vivem nos repos irmãos
 - Build: C → ELF → binary → Mach-O 64-bit
 
@@ -160,11 +154,10 @@ musl**, do "Hello World" ao **X.Org Server (Xfbdev)**:
 | `docs/desktop-requirements.md` | Requisitos do desktop (RAM, diagnóstico) |
 | `docs/init-e-memoria.md` | `/etc/init` e gerenciamento de memória |
 | `docs/rootfs-layout.md` | FHS do TipOS e overlay do rootfs |
-| `docs/KERNEL.md` | Documentação do kernel **legado** OvsbMk |
+| `docs/processos/KERNEL.md` | Documentação do kernel legado OvsbMk (histórico) |
 | `docs/processos/` | Crônicas, manuais e planos do desenvolvimento |
 | `TODO.md` | Roadmap e inventário |
 
 ## Licença
-- Kernel OvsbMk (`OvsbMk/`): licença do autor original
 - Kernel OvsbK (`OvsbK/`): derivado do OvsbOs, mantido pelo TipGroup
 - Userland TipOS (`src/userland/`): MIT

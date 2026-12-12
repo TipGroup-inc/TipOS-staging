@@ -19,9 +19,9 @@ cola o log aqui (make run-test salva em /tmp/tipos-boot.log)
 ```
 
 **Onde mora** (chuta pelo menos um):
-- [ ] Kernel (OvsbMk/kernel)
-- [ ] Drivers (OvsbMk/drivers)
-- [ ] FS (OvsbMk/fs)
+- [ ] Kernel (OvsbK/src/kernel)
+- [ ] Drivers (OvsbK/src/drivers)
+- [ ] FS/initramfs (OvsbK/src/kernel/initramfs.rs)
 - [ ] Userland (src)
 - [ ] Docs / CI / build
 

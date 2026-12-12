@@ -11,9 +11,9 @@ assignees: []
 **Por que** (isso ajuda o usuário final de que jeito? — regra lean nº1)
 
 **Onde encaixa**
-- [ ] Kernel (OvsbMk/kernel)
-- [ ] Drivers (OvsbMk/drivers)
-- [ ] FS (OvsbMk/fs)
+- [ ] Kernel (OvsbK/src/kernel)
+- [ ] Drivers (OvsbK/src/drivers)
+- [ ] FS/initramfs (OvsbK/src/kernel/initramfs.rs)
 - [ ] Userland (src)
 - [ ] Docs / CI / build
 

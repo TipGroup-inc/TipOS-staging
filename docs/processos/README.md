@@ -9,6 +9,12 @@ Separados de `docs/` de propósito: os documentos da raiz descrevem a
 **estrutura atual**; estes descrevem o **caminho** até ela. Não precisa
 mantê-los atualizados.
 
+## Kernel legado (OvsbMk C/Zig)
+
+| Doc | O que conta |
+|-----|-------------|
+| `KERNEL.md` | Documentação completa do kernel OvsbMk (C + ASM + Zig), removido do repo em 2026-12-12. Histórico no git |
+
 ## Crônicas e depuração
 
 | Doc | O que conta |
