@@ -84,11 +84,15 @@ checks e safepoints). **Isso é trabalho de kernel antes do JVM.**
   RSP) + `tipos_start.cpp` (TLS a partir do PT_TLS via auxv, chama
   `JNI_CreateJavaVM` com opções de bring-up). O `/bin/jvm` (14 MB
   stripped) é embutido no initramfs e roda pelo comando `jvm` do tipsh.
-  **Estado do teste:** o `execve` de /bin/jvm acontece, mas o sistema
-  trava antes do primeiro print do `_start` (sem EXC no serial) —
-  investigar stack de thread (HotSpot quer ~1 MB e a arena do TipOS dá
-  64 KB por slot), TLS e o handshake de threads. Não é mais o link: é o
-  bring-up do runtime.
+  **Estado do teste (via gdb no gdbstub do QEMU):** `_start` roda, o TLS
+  inicializa e `JNI_CreateJavaVM` chega em `Arguments::parse` →
+  `ClassLoader::lookup_vm_options` → `load_jimage_library`:
+  `Unable to load jimage library: /libjimage.so` → `vm_abort`.
+  Ou seja: falta o `java.base` (nativos libjimage/libzip/libjava) no
+  libjvm e o `os::dll_load/dll_lookup` resolvendo eles (como o Batara faz
+  com a tabela de JIMAGE_*/ZIP_*/JDK_Canonicalize). Threads e TLS do
+  thread principal estão de pé; o handshake de threads ainda não foi
+  exercitado.
 - **M3:** pré-requisitos do kernel: sinais de verdade, futex com
   fila de espera, TLS nativo, clock nativo.
 - **M4:** linkar `libjvm.elf` num endereço baixo do userland e chamar

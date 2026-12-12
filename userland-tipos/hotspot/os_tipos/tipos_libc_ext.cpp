@@ -19,6 +19,9 @@
 
 #include "tipos_abi.hpp"
 
+extern "C" int tipos_vprintf(const char* fmt, va_list ap);
+extern "C" int tipos_vsnprintf(char* out, size_t cap, const char* fmt, va_list ap);
+
 // ---------------------------------------------------------------------------
 // stdio mínimo: FILE do host só como "casco"; o fd vive no nosso campo
 // ---------------------------------------------------------------------------
@@ -289,7 +292,7 @@ extern "C" int __printf_chk(int flag, const char* fmt, ...) {
   (void)flag;
   va_list ap;
   va_start(ap, fmt);
-  int r = vprintf(fmt, ap);
+  int r = tipos_vprintf(fmt, ap);
   va_end(ap);
   return r;
 }
@@ -297,17 +300,17 @@ extern "C" int __fprintf_chk(FILE* f, int flag, const char* fmt, ...) {
   (void)f; (void)flag;
   va_list ap;
   va_start(ap, fmt);
-  int r = vprintf(fmt, ap);
+  int r = tipos_vprintf(fmt, ap);
   va_end(ap);
   return r;
 }
 extern "C" int __vfprintf_chk(FILE* f, int flag, const char* fmt, va_list ap) {
   (void)f; (void)flag;
-  return vprintf(fmt, ap);
+  return tipos_vprintf(fmt, ap);
 }
 extern "C" int __vsnprintf_chk(char* s, size_t n, int flag, size_t sl, const char* fmt, va_list ap) {
   (void)flag; (void)sl;
-  return vsnprintf(s, n, fmt, ap);
+  return tipos_vsnprintf(s, n, fmt, ap);
 }
 
 // ---------------------------------------------------------------------------

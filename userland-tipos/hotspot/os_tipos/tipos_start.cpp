@@ -44,6 +44,12 @@ uint64_t align_up(uint64_t v, uint64_t a) {
 /// x86_64 usa o modelo "variant II": o bloco TLS fica ABAIXO do thread
 /// pointer (TCB). O linker computa @tpoff = offset - memsz; então
 /// TP = bloco + align_up(memsz, align).
+// Guarda a imagem TLS do executável p/ as threads criadas depois.
+uint64_t g_tls_vaddr = 0;
+uint64_t g_tls_filesz = 0;
+uint64_t g_tls_memsz = 0;
+uint64_t g_tls_align = 8;
+
 void tls_init(unsigned long* sp) {
   uint64_t phdr = auxv_get(sp, AT_PHDR);
   uint64_t phent = auxv_get(sp, AT_PHENT);
@@ -59,6 +65,10 @@ void tls_init(unsigned long* sp) {
     uint64_t filesz = *reinterpret_cast<const uint64_t*>(ph + 32);
     uint64_t memsz = *reinterpret_cast<const uint64_t*>(ph + 40);
     uint64_t align = *reinterpret_cast<const uint64_t*>(ph + 48);
+    g_tls_vaddr = vaddr;
+    g_tls_filesz = filesz;
+    g_tls_memsz = memsz;
+    g_tls_align = align ? align : 8;
     // TCB de 0x100 bytes acima do TP (o kernel grava o tid em fs:0x30).
     uint64_t total = align_up(memsz, align ? align : 8) + 0x100;
     long blk = tipos_abi::mmap(nullptr, total, tipos_abi::PROT_READ | tipos_abi::PROT_WRITE,
@@ -73,6 +83,25 @@ void tls_init(unsigned long* sp) {
 }
 
 } // namespace
+
+/// Bloco TLS de uma thread nova (chamado pelo os::create_thread): copia a
+/// imagem TLS do executável e devolve o thread pointer (TP). O TCB de
+/// 0x100 bytes fica acima do TP (o kernel grava o tid em fs:0x30).
+extern "C" void* tipos_tls_new() {
+  if (g_tls_memsz == 0) {
+    return nullptr;
+  }
+  uint64_t total = align_up(g_tls_memsz, g_tls_align) + 0x100;
+  long blk = tipos_abi::mmap(nullptr, total, tipos_abi::PROT_READ | tipos_abi::PROT_WRITE,
+                            tipos_abi::MAP_PRIVATE | tipos_abi::MAP_ANONYMOUS, -1, 0);
+  if (blk < 0 && blk > -4096) {
+    return nullptr;
+  }
+  uint8_t* block = reinterpret_cast<uint8_t*>(blk);
+  memcpy(block, reinterpret_cast<const void*>(g_tls_vaddr), g_tls_filesz);
+  return reinterpret_cast<void*>(reinterpret_cast<uint64_t>(block) +
+                                 align_up(g_tls_memsz, g_tls_align));
+}
 
 /// Chamado pelo _start (tipos_start.S). Nunca retorna.
 extern "C" void tipos_start_c(unsigned long* sp) {

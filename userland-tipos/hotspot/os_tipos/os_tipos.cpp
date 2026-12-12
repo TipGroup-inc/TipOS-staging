@@ -239,11 +239,13 @@ void Parker::unpark() {
 }
 
 int PlatformMonitor::wait(uint64_t millis) {
+  // millis == 0 = espera sem limite (convencao do HotSpot): futex sem
+  // timespec. Antes um timespec zerado virava timeout imediato, baka~ >_<
   unsigned long ts[2] = {static_cast<unsigned long>(millis / 1000),
                          static_cast<unsigned long>(millis % 1000) * 1000000UL};
   for (;;) {
     if (AtomicAccess::load(&_notify) != 0) { _notify = 0; return 0; }
-    long r = tipos_abi::futex(&_notify, 0, 0, ts);
+    long r = tipos_abi::futex(&_notify, 0, 0, millis == 0 ? nullptr : ts);
     if (r == -110) return -1;
   }
 }
@@ -251,18 +253,86 @@ int PlatformMonitor::wait(uint64_t millis) {
 // ---------------------------------------------------------------------------
 // OSThread
 // ---------------------------------------------------------------------------
-OSThread::OSThread() : _thread_id(0), _startThread_lock(nullptr) {}
-OSThread::~OSThread() {}
-
-// ---------------------------------------------------------------------------
-// Threads: bring-up
-// ---------------------------------------------------------------------------
-bool os::create_thread(Thread* thread, ThreadType thr_type, size_t req_stack_size) {
-  (void)thread; (void)thr_type; (void)req_stack_size;
-  return false; // TODO: fork + handshake (o espaço é único, fork serve de thread)
+OSThread::OSThread()
+    : _thread_id(0), _startThread_lock(new Monitor(Mutex::event, "startThread_lock")) {}
+OSThread::~OSThread() {
+  delete _startThread_lock;
 }
 
-void os::pd_start_thread(Thread* thread) { (void)thread; }
+// ---------------------------------------------------------------------------
+// Threads (2026-12-12)
+//
+// O espaço de endereço é ÚNICO: uma "thread" é um fork do TipOS com stack
+// própria, que é exatamente o que o HotSpot espera (memória compartilhada).
+// Cada thread ganha um bloco TLS novo: Thread::_thr_current é __thread.
+// O handshake é o mesmo do os_linux: o filho marca INITIALIZED e espera
+// o os::start_thread() pôr RUNNABLE.
+// ---------------------------------------------------------------------------
+extern "C" void* tipos_tls_new();
+
+static void tipos_thread_native_entry(Thread* thread) {
+  thread->record_stack_base_and_size();
+  thread->initialize_thread_current();
+
+  OSThread* osthread = thread->osthread();
+  Monitor* sync = osthread->startThread_lock();
+  osthread->set_thread_id(static_cast<intx>(os::current_thread_id()));
+
+  {
+    MutexLocker ml(sync, Mutex::_no_safepoint_check_flag);
+    osthread->set_state(INITIALIZED);
+    sync->notify_all();
+    while (osthread->get_state() == INITIALIZED) {
+      sync->wait_without_safepoint_check();
+    }
+  }
+  thread->call_run();
+}
+
+bool os::create_thread(Thread* thread, ThreadType thr_type, size_t req_stack_size) {
+  (void)thr_type;
+  (void)req_stack_size;
+  OSThread* osthread = new (std::nothrow) OSThread();
+  if (osthread == nullptr) {
+    return false;
+  }
+  osthread->set_state(ALLOCATED);
+  thread->set_osthread(osthread);
+
+  long pid = tipos_abi::fork();
+  if (pid == 0) {
+    // Filho = nova thread. Bloco TLS próprio ANTES de qualquer %fs.
+    void* tp = tipos_tls_new();
+    if (tp != nullptr) {
+      tipos_abi::set_tls(tp);
+    }
+    tipos_thread_native_entry(thread);
+    tipos_abi::exit(0);
+  }
+  if (pid < 0) {
+    thread->set_osthread(nullptr);
+    delete osthread;
+    return false;
+  }
+  osthread->set_thread_id(pid);
+
+  // Espera o filho chegar a INITIALIZED (ele só roda quando cedemos).
+  Monitor* sync = osthread->startThread_lock();
+  {
+    MutexLocker ml(sync, Mutex::_no_safepoint_check_flag);
+    while (osthread->get_state() == ALLOCATED) {
+      sync->wait_without_safepoint_check();
+    }
+  }
+  return true;
+}
+
+void os::pd_start_thread(Thread* thread) {
+  // os::start_thread (share) já pôs RUNNABLE; só avisa o filho.
+  Monitor* sync = thread->osthread()->startThread_lock();
+  MutexLocker ml(sync, Mutex::_no_safepoint_check_flag);
+  sync->notify_all();
+}
 
 void os::free_thread(OSThread* osthread) { delete osthread; }
 

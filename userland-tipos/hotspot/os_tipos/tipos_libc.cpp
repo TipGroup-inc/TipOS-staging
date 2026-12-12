@@ -252,9 +252,25 @@ const char* fmt_v(char* out, size_t cap, const char* fmt, va_list ap) {
 }
 } // namespace
 
-extern "C" int vsnprintf(char* out, size_t cap, const char* fmt, va_list ap) {
+// Núcleo com nome próprio: os headers fortificados do host transformam
+// vprintf/vsnprintf em funcoes inline que chamam __vfprintf_chk etc. Se a
+// nossa __vfprintf_chk chamasse vprintf, o compilador veria recursao
+// infinita e otimizaria pra um loop (jmp .) - foi exatamente o bug que
+// travou o _start da JVM, baka~ >_<
+extern "C" int tipos_vsnprintf(char* out, size_t cap, const char* fmt, va_list ap) {
   fmt_v(out, cap, fmt, ap);
   return (int)strlen(out);
+}
+extern "C" int tipos_vprintf(const char* fmt, va_list ap) {
+  char b[512];
+  int r = tipos_vsnprintf(b, sizeof(b), fmt, ap);
+  out_str(b);
+  out_flush();
+  return r;
+}
+
+extern "C" int vsnprintf(char* out, size_t cap, const char* fmt, va_list ap) {
+  return tipos_vsnprintf(out, cap, fmt, ap);
 }
 extern "C" int snprintf(char* out, size_t cap, const char* fmt, ...) {
   va_list ap;
@@ -284,11 +300,7 @@ extern "C" int printf(const char* fmt, ...) {
   return r;
 }
 extern "C" int vprintf(const char* fmt, va_list ap) {
-  char b[512];
-  int r = vsnprintf(b, sizeof(b), fmt, ap);
-  out_str(b);
-  out_flush();
-  return r;
+  return tipos_vprintf(fmt, ap);
 }
 extern "C" int fprintf(void* stream, const char* fmt, ...) {
   (void)stream;
