@@ -126,6 +126,11 @@ OUR_OBJS := $(OBJ)/our/os_tipos.o $(OBJ)/our/os_tipos_extra.o \
 
 OBJS := $(FULLSRCS:%.cpp=$(OBJ)/%.o) $(OUR_OBJS)
 
+# Dependências de header (-MMD dos CXXFLAGS): sem isso, mudar um header de
+# plataforma NÃO recompila quem o inclui e o wave linka objeto velho,
+# baka~ >_< (foi o que escondeu o notify sem wake)
+-include $(OBJS:.o=.d)
+
 wave: gensrc $(OBJS)
 	@echo "wave: $(words $(OBJS)) objetos"
 

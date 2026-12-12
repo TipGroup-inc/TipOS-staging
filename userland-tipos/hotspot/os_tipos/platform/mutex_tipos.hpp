@@ -10,6 +10,9 @@
 // Sem pthread/futex aqui no bring-up (KISS).
 
 extern "C" void tipos_yield(void);
+// Acorda waiters do futex (implementado em tipos_libc.cpp).
+extern "C" void tipos_futex_wake(void* addr, int n);
+extern "C" long tipos_futex_wait(void* addr, unsigned int val, const void* timeout);
 
 static inline void tipos_spin_pause() {
 #if defined(__x86_64__)
@@ -34,13 +37,23 @@ public:
 };
 
 class PlatformMonitor : public PlatformMutex {
-  volatile int _notify; // token de notify (0/1)
+  // Contador de eventos (não token 0/1): o waiter lê a sequência ANTES de
+  // dormir e o futex compara atomicamente no kernel - sem wake perdido.
+  volatile int _notify;
 public:
   PlatformMonitor() : _notify(0) {}
   ~PlatformMonitor() {}
+  // Igual ao pthread_cond_wait: SOLTA o mutex enquanto espera e retoma
+  // depois - o Monitor::wait do HotSpot conta com isso, baka~ >_<
   int wait(uint64_t millis);
-  void notify() { AtomicAccess::release_store(&_notify, 1); }
-  void notify_all() { AtomicAccess::release_store(&_notify, 1); }
+  void notify() {
+    AtomicAccess::add(&_notify, 1);
+    tipos_futex_wake((void*)&_notify, 1);
+  }
+  void notify_all() {
+    AtomicAccess::add(&_notify, 1);
+    tipos_futex_wake((void*)&_notify, 0x7fffffff);
+  }
   static void init() {}
 };
 

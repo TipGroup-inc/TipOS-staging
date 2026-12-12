@@ -254,15 +254,19 @@ void Parker::unpark() {
 }
 
 int PlatformMonitor::wait(uint64_t millis) {
-  // millis == 0 = espera sem limite (convencao do HotSpot): futex sem
-  // timespec. Antes um timespec zerado virava timeout imediato, baka~ >_<
+  // millis == 0 = espera sem limite (convencao do HotSpot).
   unsigned long ts[2] = {static_cast<unsigned long>(millis / 1000),
                          static_cast<unsigned long>(millis % 1000) * 1000000UL};
-  for (;;) {
-    if (AtomicAccess::load(&_notify) != 0) { _notify = 0; return 0; }
-    long r = tipos_abi::futex(&_notify, 0, 0, millis == 0 ? nullptr : ts);
-    if (r == -110) return -1;
-  }
+  // O mutex é solto durante a espera (semântica de pthread_cond_wait):
+  // sem isso o thread que deveria notificar nunca entra no monitor.
+  unlock();
+  int ret = 0;
+  int seq = AtomicAccess::load(&_notify);
+  long r = tipos_futex_wait((void*)&_notify, (unsigned int)seq,
+                           millis == 0 ? nullptr : ts);
+  if (r == -110) ret = -1; // ETIMEDOUT (o resto = acordou/spurious)
+  lock();
+  return ret;
 }
 
 // ---------------------------------------------------------------------------
@@ -286,8 +290,11 @@ OSThread::~OSThread() {
 extern "C" void* tipos_tls_new();
 
 static void tipos_thread_native_entry(Thread* thread) {
+  ::printf("cth: entry begin\n");
   thread->record_stack_base_and_size();
+  ::printf("cth: entry stack ok\n");
   thread->initialize_thread_current();
+  ::printf("cth: entry current ok\n");
 
   OSThread* osthread = thread->osthread();
   Monitor* sync = osthread->startThread_lock();
@@ -295,11 +302,13 @@ static void tipos_thread_native_entry(Thread* thread) {
 
   {
     MutexLocker ml(sync, Mutex::_no_safepoint_check_flag);
+    ::printf("cth: entry INITIALIZED\n");
     osthread->set_state(INITIALIZED);
     sync->notify_all();
     while (osthread->get_state() == INITIALIZED) {
       sync->wait_without_safepoint_check();
     }
+    ::printf("cth: entry RUNNABLE\n");
   }
   thread->call_run();
 }
@@ -314,16 +323,20 @@ bool os::create_thread(Thread* thread, ThreadType thr_type, size_t req_stack_siz
   osthread->set_state(ALLOCATED);
   thread->set_osthread(osthread);
 
+  ::printf("cth: fork...\n");
   long pid = tipos_abi::fork();
   if (pid == 0) {
     // Filho = nova thread. Bloco TLS próprio ANTES de qualquer %fs.
+    ::printf("cth: child start\n");
     void* tp = tipos_tls_new();
+    ::printf("cth: child tls=%p\n", tp);
     if (tp != nullptr) {
       tipos_abi::set_tls(tp);
     }
     tipos_thread_native_entry(thread);
     tipos_abi::exit(0);
   }
+  ::printf("cth: parent child=%ld\n", pid);
   if (pid < 0) {
     thread->set_osthread(nullptr);
     delete osthread;
@@ -335,9 +348,11 @@ bool os::create_thread(Thread* thread, ThreadType thr_type, size_t req_stack_siz
   Monitor* sync = osthread->startThread_lock();
   {
     MutexLocker ml(sync, Mutex::_no_safepoint_check_flag);
+    ::printf("cth: parent wait\n");
     while (osthread->get_state() == ALLOCATED) {
       sync->wait_without_safepoint_check();
     }
+    ::printf("cth: parent state=%d\n", (int)osthread->get_state());
   }
   return true;
 }

@@ -413,3 +413,11 @@ extern "C" int pthread_cond_broadcast(void* c) {
 extern "C" int pthread_cond_destroy(void*) { return 0; }
 
 extern "C" void tipos_yield(void) { tipos_abi::yield(); }
+
+// Acorda waiters de futex (usado pelos notify do PlatformMonitor).
+extern "C" void tipos_futex_wake(void* addr, int n) {
+  tipos_abi::futex(addr, 1 /*FUTEX_WAKE*/, (uint32_t)n, nullptr);
+}
+extern "C" long tipos_futex_wait(void* addr, unsigned int val, const void* timeout) {
+  return tipos_abi::futex(addr, 0 /*FUTEX_WAIT*/, val, timeout);
+}
