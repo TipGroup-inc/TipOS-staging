@@ -121,9 +121,13 @@ extern "C" void tipos_start_c(unsigned long* sp) {
   ::printf("tipos: tls+ctores ok\n");
 
   // Launcher mínimo: cria a VM com opções de bring-up e tenta uma classe.
-  JavaVMOption opts[5];
+  JavaVMOption opts[10];
   int n = 0;
-  opts[n++].optionString = const_cast<char*>("-Xmx64m");
+  opts[n++].optionString = const_cast<char*>("-Xms8m");
+  opts[n++].optionString = const_cast<char*>("-Xmx32m");
+  opts[n++].optionString = const_cast<char*>("-XX:ReservedCodeCacheSize=16m");
+  opts[n++].optionString = const_cast<char*>("-XX:MaxMetaspaceSize=32m");
+  opts[n++].optionString = const_cast<char*>("-XX:CompressedClassSpaceSize=8m");
   opts[n++].optionString = const_cast<char*>("-XX:+UseSerialGC");
   opts[n++].optionString = const_cast<char*>("-Xcomp");
   opts[n++].optionString = const_cast<char*>("-XX:+UnlockDiagnosticVMOptions");

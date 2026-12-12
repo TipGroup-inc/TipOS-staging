@@ -84,12 +84,12 @@ fn vaddr_ok(va: u64) -> bool {
     // estatico); os ELFs do ORRA usam 0x02000000+. Abaixo de 4 MB
     // fica o legado/BIOS (0..1 MB) — nunca carregar la. Exclui as
     // arenas (stacks de usuário 0x04000000 + arena anônima até
-    // 0x06800000) e a faixa do kernel/stacks/frames até 0x10000000
-    // (base do kernel em linker.ld = 0x06800000).
+    // 0x0A000000) e a faixa do kernel/stacks/frames até 0x10000000
+    // (base do kernel em linker.ld = 0x0A000000).
     va >= 0x0040_0000
         && va < 0x4000_0000
-        && !(0x0400_0000..0x0680_0000).contains(&va)
-        && !(0x0680_0000..0x1000_0000).contains(&va)
+        && !(0x0400_0000..0x0A00_0000).contains(&va)
+        && !(0x0A00_0000..0x1000_0000).contains(&va)
 }
 
 /// Carrega os segmentos PT_LOAD de `bytes` na memoria. Retorna

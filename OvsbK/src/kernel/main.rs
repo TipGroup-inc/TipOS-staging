@@ -360,11 +360,6 @@ pub extern "C" fn kmain(_magic: u32, mb_info: u32) -> ! {
             serial_write_str("FALHA (initramfs/ELF), baka~ >_<\n");
         }
         process::set_current_pid((*test_p).pid);
-        // Watchpoint de hardware (debug do crash xstart 2026-12-04):
-        // vigia a base da stack de kernel do pid 5 (sessao, 3a fatia
-        // de 8 KB da arena 0x0A000000) — o corruptor zerou a stack
-        // inteira dela e a #DB vai revelar o RIP do escritor.
-        process::arm_watchpoint(0x0E00_4000);
         process::enter_userland(test_p);
     }
 }

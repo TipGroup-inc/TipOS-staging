@@ -212,17 +212,35 @@ const char* fmt_v(char* out, size_t cap, const char* fmt, va_list ap) {
   for (; *fmt; fmt++) {
     if (*fmt != '%') { put(*fmt); continue; }
     fmt++;
+    if (*fmt == '%') { put('%'); continue; }
     char pad = ' ';
     int width = 0;
     if (*fmt == '0') { pad = '0'; fmt++; }
-    while (*fmt >= '0' && *fmt <= '9') { width = width * 10 + (*fmt++ - '0'); }
-    bool lng = false;
-    while (*fmt == 'l') { lng = true; fmt++; }
+    if (*fmt == '*') { width = va_arg(ap, int); fmt++; }
+    else while (*fmt >= '0' && *fmt <= '9') { width = width * 10 + (*fmt++ - '0'); }
+    if (*fmt == '.') {
+      fmt++;
+      if (*fmt == '*') { (void)va_arg(ap, int); fmt++; }
+      else while (*fmt >= '0' && *fmt <= '9') fmt++;
+    }
+    // Modificadores de tamanho: h/hh ficam int (promovido);
+    // l/ll/z/j/t viram long (8 bytes).
+    int len = 0;
+    while (*fmt == 'h' || *fmt == 'l' || *fmt == 'z' || *fmt == 'j' || *fmt == 't') {
+      if (*fmt == 'l') len++;
+      else if (*fmt == 'z' || *fmt == 'j' || *fmt == 't') len = 1;
+      fmt++;
+    }
     switch (*fmt) {
-      case 's': { const char* s = va_arg(ap, const char*); if (!s) s = "(null)"; while (*s) put(*s++); break; }
+      case 's': {
+        const char* s = va_arg(ap, const char*);
+        if (!s) s = "(null)";
+        while (*s) put(*s++);
+        break;
+      }
       case 'c': put((char)va_arg(ap, int)); break;
-      case 'd': {
-        long v = lng ? va_arg(ap, long) : (long)va_arg(ap, int);
+      case 'd': case 'i': {
+        long v = len ? va_arg(ap, long) : (long)va_arg(ap, int);
         if (v < 0) { put('-'); v = -v; }
         char b[24]; int i = 24;
         if (v == 0) b[--i] = '0';
@@ -231,10 +249,11 @@ const char* fmt_v(char* out, size_t cap, const char* fmt, va_list ap) {
         while (i < 24) put(b[i++]);
         break;
       }
-      case 'u': case 'x': case 'p': {
-        uint64_t v = (*fmt == 'p') ? (uint64_t)(uintptr_t)va_arg(ap, void*)
-                                  : (lng ? va_arg(ap, unsigned long) : (uint64_t)va_arg(ap, unsigned int));
-        int base = (*fmt == 'u') ? 10 : 16;
+      case 'u': case 'x': case 'X': case 'o': case 'p': {
+        uint64_t v;
+        if (*fmt == 'p') v = (uint64_t)(uintptr_t)va_arg(ap, void*);
+        else v = len ? va_arg(ap, unsigned long) : (uint64_t)va_arg(ap, unsigned int);
+        int base = (*fmt == 'u') ? 10 : (*fmt == 'o') ? 8 : 16;
         if (*fmt == 'p') { put('0'); put('x'); }
         char b[24]; int i = 24;
         if (v == 0) b[--i] = '0';
@@ -243,7 +262,6 @@ const char* fmt_v(char* out, size_t cap, const char* fmt, va_list ap) {
         while (i < 24) put(b[i++]);
         break;
       }
-      case '%': put('%'); break;
       default: put('%'); if (*fmt) put(*fmt); break;
     }
   }

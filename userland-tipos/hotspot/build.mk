@@ -184,6 +184,10 @@ $(OBJ)/our/%.o: $(REPO)/os_tipos/%.S
 	$(CC) -I$(HS)/os/tipos -c -o $@ $<
 
 lib: wave
+	# ar rcs ATUALIZA membros e mantém os antigos: sem apagar, objetos de
+	# waves velhos (ex.: os_cpu/batara_x86 da árvore anterior) ficam no
+	# arquivo e são linkados por engano, baka~ >_<
+	rm -f $(OUT)/libjvm.a
 	ar rcs $(OUT)/libjvm.a $(OBJS)
 	@echo "$(OUT)/libjvm.a: $(words $(OBJS)) objetos"
 

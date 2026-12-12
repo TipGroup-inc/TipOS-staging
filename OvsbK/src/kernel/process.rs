@@ -423,6 +423,7 @@ pub fn sched_trace_dump() {
 /// proprio pid 5 so usa o topo da stack (~1 KB), nunca a base — so o
 /// corruptor escreve la. DR7 = L0|G0 (bits 0-1) | R/W0=01 (write,
 /// bit 16) | LEN0=10 (8 bytes, bit 19) = 0x90003.
+#[allow(dead_code)] // debug antigo (crash xstart 2026-12-04); nao armar mais
 pub unsafe fn arm_watchpoint(addr: usize) {
     core::arch::asm!("mov dr0, {0}", in(reg) addr, options(nomem, nostack, preserves_flags));
     core::arch::asm!("mov dr7, {0}", in(reg) 0x90003usize, options(nomem, nostack, preserves_flags));

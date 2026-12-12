@@ -5,7 +5,7 @@
 #   compiler1+2, serial+g1+parallel+epsilon, jvmti/services/management/nmt/
 #   vm-structs (defaults=1 em macros.hpp);
 #   SEM zgc/shenandoah/jfr/jvmci/cds/aot/zero.
-# Raizes: share, os/batara, cpu/x86, os_cpu/batara_x86, gensrc (adfiles+jvmti).
+# Raizes: share, os/tipos, cpu/x86, os_cpu/tipos_x86, gensrc (adfiles+jvmti).
 import os, sys
 
 HS = os.path.expanduser(sys.argv[1] if len(sys.argv) > 1 else "~/opt/jdk26u/src/hotspot")
@@ -29,7 +29,7 @@ def excluded(rel):
     return any(p in rel for p in EXCLUDE_PATTERNS)
 
 srcs = []
-for root in ["share", "os/batara", "cpu/x86", "os_cpu/batara_x86"]:
+for root in ["share", "os/tipos", "cpu/x86", "os_cpu/tipos_x86"]:
     base = os.path.join(HS, root)
     for dirpath, dirnames, filenames in os.walk(base):
         dirnames[:] = [d for d in dirnames if d not in EXCLUDE_DIRS]

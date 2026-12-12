@@ -369,6 +369,10 @@ int os::get_native_stack(address* stack, int size, int toSkip) {
   return 0;
 }
 
+// Microcódigo: o os_cpu do Linux lê o MSR IA32_BIOS_SIGN_ID (rdmsr é
+// privilegiado: #GP no ring 3). Sem acesso a MSR no TipOS, devolve 0.
+juint os::cpu_microcode_revision() { return 0; }
+
 // Tabela de prioridade Java -> OS (single-core, sem prioridades reais).
 int os::java_to_os_priority[CriticalPriority + 1] = {0};
 
