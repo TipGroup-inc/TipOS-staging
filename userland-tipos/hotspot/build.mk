@@ -116,9 +116,11 @@ $(GEN)/adfiles/ad_x86.cpp: $(OUT)/tools/adlc $(OUT)/support/all-ad-src.ad
 
 # Fontes nossos (os_tipos/). TODO quando o link cobrar: math
 # (tipos_libc_math.cpp) e os stubs de link (link_stubs*.cpp).
-OUR_OBJS := $(OBJ)/our/os_tipos.o $(OBJ)/our/tipos_libc.o \
-            $(OBJ)/our/tipos_libc_str.o $(OBJ)/our/tipos_libc_math.o \
-            $(OBJ)/our/tipos_setjmp.o
+OUR_OBJS := $(OBJ)/our/os_tipos.o $(OBJ)/our/os_tipos_extra.o \
+            $(OBJ)/our/link_stubs.o \
+            $(OBJ)/our/tipos_libc.o $(OBJ)/our/tipos_libc_str.o \
+            $(OBJ)/our/tipos_libc_math.o $(OBJ)/our/tipos_setjmp.o \
+            $(OBJ)/our/tipos_x86_64.o $(OBJ)/our/safefetch_tipos_x86_64.o
 
 OBJS := $(FULLSRCS:%.cpp=$(OBJ)/%.o) $(OUR_OBJS)
 

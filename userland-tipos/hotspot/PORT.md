@@ -67,11 +67,16 @@ checks e safepoints). **Isso é trabalho de kernel antes do JVM.**
   `share/utilities/globalDefinitions.cpp`, `share/runtime/os.cpp`,
   `mutex.cpp`, `park.cpp` e `thread.cpp`.
 - **M2 (em andamento, 2026-12-12):** libc freestanding do TipOS
-  (`tipos_libc.cpp`, `tipos_libc_str.c`, `tipos_setjmp.S`) sobre a ABI
-  nativa + `os_tipos.cpp` (pd_*, tempo, park/event/monitor, OSThread).
-  Compilam limpos: `os_tipos.cpp`, `tipos_libc.cpp`, `tipos_libc_str.c`
-  e `tipos_setjmp.S`. Falta: threads reais (fork+handshake), math,
-  link stubs e linkar `libjvm.a`.
+  (`tipos_libc.cpp`, `tipos_libc_str.c`, `tipos_libc_math.cpp`,
+  `tipos_setjmp.S`) sobre a ABI nativa + `os_tipos.cpp` (pd_*, tempo,
+  park/event/monitor, OSThread) + `os_tipos_extra.cpp` (o resto das os::)
+  + `link_stubs.cpp` (TLS provisório, PerfMemory, AttachListener,
+  ElfDecoder, VMError) + `tipos_x86_64.S`/`safefetch_tipos_x86_64.S`
+  (copiados do linux_x86: _Copy_*, SpinPause, SafeFetch).
+  **O wave completo compila: 864 objetos, 0 erros, `libjvm.a` gerado.**
+  Do nm, faltam 76 símbolos (quase todos libc: stdio, conversões,
+  __*_chk, qsort, getenv). Falta: TLS real (Thread::_thr_current é
+  __thread), threads de verdade (fork+handshake) e o link do executável.
 - **M3:** pré-requisitos do kernel: sinais de verdade, futex com
   fila de espera, TLS nativo, clock nativo.
 - **M4:** linkar `libjvm.elf` num endereço baixo do userland e chamar
