@@ -1,10 +1,11 @@
-v0.7.5.0
+v0.7.6.0
 
 Formato: v0.STAGE.RELEASE.FEATURE
   STAGE   = 7 = Ring 3 + protecao de memoria + scheduler preemptivo +
                 VESA framebuffer 1024x768 32-bit
-  RELEASE = 5 = VFS com backend ext2 read-write, fd tables por processo,
-                fork/execve/waitpid reais, pipes, readv/writev, demand
-                paging e execucao de binarios musl static-PIE complexos
-                (Xorg 21.1.13 inicializa como servidor grafico)
+  RELEASE = 6 = kernel Rust OvsbK no boot (OvsbMk C/Zig fica de legado),
+                initramfs no FHS do TipOS (sem /usr), tipsh + /etc/init,
+                gerenciamento de memoria da arena (refcount, slots de
+                stack, mmap zero-copy) e desktop X + fvwm + st com a
+                paleta pastel do NsCDE
   FEATURE = 0 = conjunto inicial desta release

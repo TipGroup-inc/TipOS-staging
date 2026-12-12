@@ -1,7 +1,7 @@
 @startuml
 ' moe moe kyun <3
 ' TipOS — deploy: como o bicho roda (build → QEMU)
-' make all → TipOS.iso; make userland → disk.img; make run → QEMU
+' make all → kernel Rust + ISO; make run → QEMU 1024M
 
 title Deploy — build e execução
 
@@ -9,33 +9,32 @@ skinparam shadowing false
 skinparam defaultFontName "SansSerif"
 
 node "Host Linux" as host {
-    folder "OvsbMk/\n(kernel.elf)" as ksrc
-    folder "src/userland/\n(libc, graphy)" as usrc
-    folder "../disp, ../term\n(repos irmãos)" as isrc
-    artifact "make all" as m1
-    artifact "make userland" as m2
+    folder "TipOS-staging/\nMakefile" as build
+    folder "OvsbK/\n(cargo, kernel Rust)" as ksrc
+    folder "userland-tipos/\n(tipsh, fvwm-config,\netc-init)" as usrc
+    folder "../OvsbOs/\n(userland, fontes, xkb)" as isrc
+    artifact "make kernel" as m1
+    artifact "make userland-tipos" as m3
     m1 --> ksrc
-    m2 --> usrc
-    m2 --> isrc
+    m3 --> usrc
+    ksrc --> isrc : OVSB_OS_ROOT
 }
 
 node "QEMU\n(qemu-system-x86_64)" as qemu {
     artifact "TipOS.iso\n(GRUB2 + kernel.elf)" as iso
-    artifact "disk.img\n(FAT32 64MB)" as disk
+    artifact "disk.img\n(ext2/FAT32)" as disk
     node "TipOS\n(ring 0 + ring 3)" as tipos {
     }
 }
 
 ksrc --> iso : grub-mkrescue
-usrc --> disk : mcopy ::/BIN/...
-isrc --> disk : mcopy (DISP, TERM)
+usrc --> ksrc : initramfs\n(include_bytes!)
+isrc --> ksrc : initramfs
 qemu --> iso : -cdrom
 qemu --> disk : -drive file=disk.img
-iso --> tipos : boot
-disk --> tipos : FAT32 (leitura/escrita)
 
 artifact "make run" as run
-run --> qemu : -m 512M -serial stdio
+run --> qemu : RUN_RAM (>= 896 MiB,\npadrão 1024M) -serial stdio
 artifact "make run-test" as runtest
-runtest --> qemu : headless, log em\n/tmp/tipos-boot.log
+runtest --> qemu : headless, log em\nbuild/boot.log
 @enduml

@@ -1,7 +1,7 @@
 @startuml
 ' moe moe kyun <3
-' TipOS — fluxo de uma syscall (int 0x80, convenção XNU)
-' rax = número, rdi/rsi/rdx/rcx = args, retorno em rax
+' TipOS — fluxo de uma syscall
+' int 0x80 = ABI nativa do TipOS; syscall = ABI Linux (compat musl)
 
 title Syscall — caminho do ring 3 ao ring 0
 
@@ -9,20 +9,19 @@ skinparam shadowing false
 skinparam defaultFontName "SansSerif"
 skinparam sequenceMessageAlign center
 
-participant "userland\n(libc própria)" as ul
-participant "syscall_entry.asm" as entry
-participant "syscall.c\ndispatcher" as disp
-participant "handler\n(exit, read, write,\nmmap, disp_flush...)" as h
-participant "syscall_linux.zig\n(tradução)" as trl
-participant "process.c\n(scheduler)" as sched
+participant "userland\n(tipsh, X, fvwm...)" as ul
+participant "syscall_entry.asm\n(int 0x80)" as entry
+participant "star.rs\n(syscall Linux)" as star
+participant "syscall.rs\ndispatcher nativo" as disp
+participant "handler\n(exit, read, write,\nmmap, brk...)" as h
+participant "compat/linux/\nsyscalls.rs (tradução)" as trl
+participant "process.rs\n(scheduler)" as sched
 
-ul -> ul : int 0x80\n(rax=nº, rdi/rsi/rdx/rcx=args)
-ul -> entry : CPU entra em ring 0\n(swapgs se TLS, save regs)
+ul -> ul : int 0x80\n(rax=nº, rdi/rsi/rdx...)
+ul -> entry : CPU entra em ring 0\n(salva regs, frame)
 activate entry
 entry -> disp : dispatch(rax)
 activate disp
-disp -> trl : número Linux?\n(se veio de ELF musl)
-trl -> disp : mapeia p/ número nativo
 disp -> h : handler(args)
 activate h
 h -> sched : se bloquear\n(read, waitpid...)
@@ -30,6 +29,15 @@ sched --> h : desbloqueia (RR)
 h --> disp : retorno em rax
 deactivate h
 deactivate disp
-entry -> ul : iretq (ring 3)\nFS.base restaurado
+entry -> ul : iretq (ring 3)
 deactivate entry
+
+== ELF Linux (musl) ==
+ul -> star : instrução syscall\n(nº da ABI Linux)
+activate star
+star -> trl : número Linux
+trl -> disp : mapeia p/ nativo\n(ex.: openat → open)
+star -> star : frame salvo no PCB\n(por processo, não global)
+star -> ul : sysretq\n(FS.base restaurado)
+deactivate star
 @enduml

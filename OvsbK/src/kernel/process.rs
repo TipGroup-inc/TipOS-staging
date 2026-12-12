@@ -18,7 +18,28 @@ use core::alloc::Layout;
 pub enum ProcState {
     Running,
     Ready,
+    /// Bloqueado (ex.: FUTEX_WAIT). O escalonador não escolhe; só volta
+    /// a Running com um wake explícito (futex) ou timeout do timer.
+    Waiting,
     Zombie,
+}
+
+/// Estado do processo `pid` (None se ele não existe mais).
+pub unsafe fn proc_state(pid: usize) -> Option<ProcState> {
+    let p = find_pid(pid);
+    if p.is_null() {
+        None
+    } else {
+        Some((*p).state)
+    }
+}
+
+/// Troca o estado do processo `pid` (futex bloqueia/acorda).
+pub unsafe fn set_proc_state(pid: usize, state: ProcState) {
+    let p = find_pid(pid);
+    if !p.is_null() {
+        (*p).state = state;
+    }
 }
 
 // File descriptors por processo.
@@ -176,13 +197,35 @@ pub struct PCB {
     /// — do FvwmPager — em vez de 7). O execve traduz esses ponteiros
     /// p/ a stack do filho com esta base (ver translate_fork_stack_ptr).
     pub fork_parent_stack_base: usize,
-    /// Topo da stack de kernel propria do processo (arena 0x0E000000,
+    /// Topo da stack de kernel propria do processo (arena 0x0A000000,
     /// 8 KB). Cada processo user tem a sua: sem isso, dois processos
     /// user em syscall colidiriam na mesma TSS rsp0 (Fase 5).
     pub kernel_stack_top: usize,
     /// Heap do processo (brk): base e fim atual.
     pub brk_base: usize,
     pub brk_end: usize,
+    /// Bitset dos blocos da arena anônima que este processo referencia
+    /// (brk/mmap): bit i = bloco i do anon. No fork o filho herda a
+    /// cópia e cada bloco ganha +1 ref; no exit/execve solta os seus.
+    /// Sem isto, a memória de processos mortos ficava presa pra sempre.
+    pub mem_blocks: [u64; crate::anon::MAX_BLOCKS / 64],
+    /// Nível do escalonador multinível (MLFQ): 0 = mais alta, sobe
+    /// quando a tarefa esgota o quantum e desce quando cede cedo
+    /// (tarefa de I/O). Ver scheduler().
+    pub prio: u8,
+    /// ms do último switch-in (0 = nunca rodou). Serve pro quantum e
+    /// pro envelhecimento das filas.
+    pub last_run_ms: u64,
+    /// Ação por sinal (2026-12-12): 0 = default, 1 = ignorar, outro =
+    /// endereço do handler no user. Indexado pelo número do sinal
+    /// (0..31, 0 não usado).
+    pub sig_handler: [usize; 32],
+    /// Flags por sinal (SA_SIGINFO etc.) e restorer (endereço do stub
+    /// que o handler retorna; ele chama sigreturn).
+    pub sig_flags: [u32; 32],
+    pub sig_restorer: [usize; 32],
+    /// Máscara de sinais bloqueados (bit 0 = sinal 1). usize = u64 aqui.
+    pub sig_blocked: usize,
     /// Base do slot ET_DYN do processo (0 = ET_EXEC ou nativo, sem
     /// slot). Compartilhado no fork (+1 ref), liberado no exit e no
     /// execve (apos carregar a imagem nova). Ver elf.rs (slots).
@@ -230,30 +273,75 @@ pub struct PCB {
 }
 
 /// Arena de stacks de usuario (RAM, identity-mapped): 0x04000000,
-/// 64 KB por processo. Arena de stacks de kernel: 0x0E000000, 8 KB.
-/// (Era 0x07000000; mudada em 2026-12-04 p/ a arena anon crescer de
-/// 32 MB p/ 48 MB e cobrir 0x05000000-0x08000000. 0x0E000000 fica
-/// depois da imagem do kernel (~0x0C06....) e antes dos slots ET_DYN
-/// (0x10000000); 64 stacks cabem em 0x0E000000-0x0E080000.)
+/// 64 KB por processo.
 pub const USER_STACK_ARENA: usize = 0x0400_0000;
 pub const USER_STACK_ARENA_SIZE: usize = 0x10000;
-pub const KERNEL_STACK_ARENA: usize = 0x0E00_0000;
+/// 4 MB de arena / 64 KB = 64 stacks simultâneas (slots são reusados
+/// no reap desde 2026-12-12; 64 concorrentes é folga, kyun~).
+const USER_STACK_SLOTS: usize = 0x0040_0000 / USER_STACK_ARENA_SIZE;
+/// Arena de stacks de kernel: 8 KB por processo, 64 slots.
+///
+/// Ficava em 0x0E000000 (224 MiB) "depois da imagem do kernel". Com o
+/// initramfs enxuto (2026-12-12) a imagem + bss + heap terminam antes de
+/// ~0x09B0_0000 e os 224 MiB viravam o piso REAL de RAM do sistema: em
+/// 208 MiB o kernel alocava stack de kernel em RAM inexistente e
+/// explodia com EXC ilegível. Agora fica em 0x0A000000 (160 MiB), logo
+/// acima do kernel, abaixo do piso. Se o kernel crescer, suba isso!
+pub const KERNEL_STACK_ARENA: usize = 0x0A00_0000;
 pub const KERNEL_STACK_ARENA_SIZE: usize = 0x2000;
-static mut NEXT_USER_STACK: usize = USER_STACK_ARENA;
-static mut NEXT_KERNEL_STACK: usize = KERNEL_STACK_ARENA;
+/// 512 KB de arena / 8 KB = 64 stacks simultâneas.
+const KERNEL_STACK_SLOTS: usize = 0x0008_0000 / KERNEL_STACK_ARENA_SIZE;
+/// Bytes reservados pela arena de stacks de kernel inteira.
+pub const KERNEL_STACK_ARENA_USED: usize = KERNEL_STACK_SLOTS * KERNEL_STACK_ARENA_SIZE;
+
+// Slots com reuso (2026-12-12): antes era bump puro e cada processo morto
+// deixava a stack presa; com fork/exec repetidos a arena acabava sem aviso.
+static mut USER_STACK_USED: [bool; USER_STACK_SLOTS] = [false; USER_STACK_SLOTS];
+static mut KERNEL_STACK_USED: [bool; KERNEL_STACK_SLOTS] = [false; KERNEL_STACK_SLOTS];
 
 /// Aloca uma stack de usuario (64 KB) na arena. Retorna (base, topo).
 pub unsafe fn alloc_user_stack() -> (usize, usize) {
-    let base = NEXT_USER_STACK;
-    NEXT_USER_STACK += USER_STACK_ARENA_SIZE;
-    (base, base + USER_STACK_ARENA_SIZE)
+    for i in 0..USER_STACK_SLOTS {
+        if !USER_STACK_USED[i] {
+            USER_STACK_USED[i] = true;
+            let base = USER_STACK_ARENA + i * USER_STACK_ARENA_SIZE;
+            return (base, base + USER_STACK_ARENA_SIZE);
+        }
+    }
+    // Arena cheia: é bug de liberação, não falta de RAM. Para com
+    // mensagem clara em vez de corromper outra região.
+    panic!("arena de stacks de usuario cheia (free_user_stack faltando?)");
+}
+
+/// Devolve uma stack de usuario pro slot (no reap do processo).
+pub unsafe fn free_user_stack(base: usize) {
+    if base >= USER_STACK_ARENA
+        && base < USER_STACK_ARENA + USER_STACK_SLOTS * USER_STACK_ARENA_SIZE
+    {
+        let i = (base - USER_STACK_ARENA) / USER_STACK_ARENA_SIZE;
+        USER_STACK_USED[i] = false;
+    }
 }
 
 /// Aloca uma stack de kernel (8 KB) na arena. Retorna o topo.
 pub unsafe fn alloc_kernel_stack() -> usize {
-    let top = NEXT_KERNEL_STACK + KERNEL_STACK_ARENA_SIZE;
-    NEXT_KERNEL_STACK += KERNEL_STACK_ARENA_SIZE;
-    top
+    for i in 0..KERNEL_STACK_SLOTS {
+        if !KERNEL_STACK_USED[i] {
+            KERNEL_STACK_USED[i] = true;
+            return KERNEL_STACK_ARENA + (i + 1) * KERNEL_STACK_ARENA_SIZE;
+        }
+    }
+    panic!("arena de stacks de kernel cheia (free_kernel_stack faltando?)");
+}
+
+/// Devolve uma stack de kernel pro slot (no reap do processo).
+pub unsafe fn free_kernel_stack(top: usize) {
+    if top > KERNEL_STACK_ARENA
+        && top <= KERNEL_STACK_ARENA + KERNEL_STACK_SLOTS * KERNEL_STACK_ARENA_SIZE
+    {
+        let i = (top - KERNEL_STACK_ARENA) / KERNEL_STACK_ARENA_SIZE - 1;
+        KERNEL_STACK_USED[i] = false;
+    }
 }
 
 // Lista global de processos (ponteiros crus — ver nota de concorrencia).
@@ -612,6 +700,8 @@ pub unsafe fn create_process() -> *mut PCB {
     (*pcb).kernel_stack_top = 0;
     (*pcb).brk_base = 0;
     (*pcb).brk_end = 0;
+    (*pcb).prio = 0;
+    (*pcb).last_run_ms = 0;
     (*pcb).dyn_base = 0;
     (*pcb).fs_base = 0;
     (*pcb).cwd[0] = b'/';
@@ -678,26 +768,76 @@ pub unsafe fn find_pid(pid: usize) -> *mut PCB {
     core::ptr::null_mut()
 }
 
-/// Remove um processo da lista (usado em exit, Fase 3).
-/// NOTA: o PCB nao e devolvido ao heap (vazamento conhecido — o Redondo
-/// tambem nao liberava; a liberacao de PCBs ZOMBIE e debito da Fase 4).
+/// Marca no PCB que ele referencia o bloco `addr` da arena anônima
+/// (brk/mmap). O exit/execve solta tudo pelo bitset (refcount).
+pub unsafe fn mem_track(pcb: *mut PCB, addr: usize) {
+    if pcb.is_null() || addr == 0 {
+        return;
+    }
+    if let Some(i) = crate::anon::index_of(addr) {
+        (*pcb).mem_blocks[i / 64] |= 1u64 << (i % 64);
+    }
+}
+
+/// O contrário do mem_track: o munmap já soltou o bloco, então o bit
+/// não pode ficar aceso — senão o exit soltaria de novo um bloco que
+/// pode ter sido reusado por outro processo, baka~ >_<
+pub unsafe fn mem_untrack(pcb: *mut PCB, addr: usize) {
+    if pcb.is_null() || addr == 0 {
+        return;
+    }
+    if let Some(i) = crate::anon::index_of(addr) {
+        (*pcb).mem_blocks[i / 64] &= !(1u64 << (i % 64));
+    }
+}
+
+/// fork: o filho herda os mapeamentos do pai (mesmos blocos, +1 ref em
+/// cada) — o refcount impede que o exit de um libere a memória do outro.
+pub unsafe fn mem_inherit(child: *mut PCB, parent: *mut PCB) {
+    (*child).mem_blocks = (*parent).mem_blocks;
+    crate::anon::retain_bits(&(*child).mem_blocks);
+}
+
+/// exit/execve: solta todos os blocos da arena que o processo referencia.
+pub unsafe fn mem_release_all(pcb: *mut PCB) {
+    if pcb.is_null() {
+        return;
+    }
+    crate::anon::free_bits(&(*pcb).mem_blocks);
+    (*pcb).mem_blocks = [0; crate::anon::MAX_BLOCKS / 64];
+}
+
+/// Remove um processo da lista (usado no reap de ZOMBIE).
+/// Desde 2026-12-12 devolve também o PCB ao heap e as stacks de
+/// usuário/kernel pros slots livres — antes tudo vazava.
 pub unsafe fn remove_process(p: *mut PCB) {
-    if PROCESS_LIST.is_null() {
+    if PROCESS_LIST.is_null() || p.is_null() {
         return;
     }
     if PROCESS_LIST == p {
         PROCESS_LIST = (*p).next;
-        return;
-    }
-    let mut cur = PROCESS_LIST;
-    while !cur.is_null() {
-        let nxt = (*cur).next;
-        if !nxt.is_null() && nxt == p {
-            (*cur).next = (*p).next;
-            return;
+    } else {
+        let mut cur = PROCESS_LIST;
+        while !cur.is_null() {
+            if (*cur).next == p {
+                (*cur).next = (*p).next;
+                break;
+            }
+            cur = (*cur).next;
         }
-        cur = (*cur).next;
     }
+    // Limpa ponteiros de filho que apontam pro PCB prestes a ser liberado.
+    let mut q = PROCESS_LIST;
+    while !q.is_null() {
+        if (*q).children == p {
+            (*q).children = core::ptr::null_mut();
+        }
+        q = (*q).next;
+    }
+    crate::futex::remove_pid((*p).pid);
+    free_user_stack((*p).user_stack_base);
+    free_kernel_stack((*p).kernel_stack_top);
+    alloc::alloc::dealloc(p as *mut u8, Layout::new::<PCB>());
 }
 
 /// Cria um processo userland (Ring 3) com uma stack de usuario dada.
@@ -823,6 +963,15 @@ pub unsafe fn fork_current(
     (*child).entered = false;
     (*child).brk_base = (*parent).brk_base;
     (*child).brk_end = (*parent).brk_end;
+    // O filho herda os blocos da arena do pai (brk/mmap): +1 ref em cada
+    // para o exit de um não liberar a memória do outro, baka~ >_<
+    mem_inherit(child, parent);
+    // Sinais: o fork herda handlers e máscara; o execve reseta os
+    // handlers (default), como no Linux.
+    (*child).sig_handler = (*parent).sig_handler;
+    (*child).sig_flags = (*parent).sig_flags;
+    (*child).sig_restorer = (*parent).sig_restorer;
+    (*child).sig_blocked = (*parent).sig_blocked;
     // Slot ET_DYN: o filho compartilha a imagem do pai (+1 ref).
     // Sem isso, o exit do filho liberaria o slot do pai e o proximo
     // ET_DYN sobrescreveria o pai vivo. O execve do filho libera a
@@ -1117,35 +1266,200 @@ unsafe fn restore_linux_frame(pcb: *mut PCB) {
     crate::syscall::set_linux_user_rsp((*pcb).linux_user_rsp);
 }
 
+/// MLFQ (2026-12-12): 3 filas de prioridade. 0 = mais alta.
+/// O quantum dobra a cada nível (10/20/40 ms) e quem espera demais
+/// envelhece de volta pro 0. Pensado pro alvo de 10 MHz: escolha em
+/// uma passada O(n) só, sem ordenar fila.
+pub const SCHED_LEVELS: u8 = 3;
+const SCHED_AGING_MS: u64 = 1000;
+
+fn sched_slice_ms(prio: u8) -> u64 {
+    10 << core::cmp::min(prio, SCHED_LEVELS - 1) as u32
+}
+
+// --- sinais (2026-12-12) ---
+//
+// O kernel entrega sinais de excecao (SIGSEGV etc.) a processos de ring 3
+// que instalaram handler. O frame de sinal fica na stack do usuario:
+//
+//   [fp]      restorer      (retorno do handler -> chama sigreturn)
+//   [fp+8]    15 GPRs (ordem do Frame)
+//   [fp+104]  RIP interrompido
+//   [fp+112]  CS
+//   [fp+120]  RFLAGS
+//   [fp+128]  RSP
+//   [fp+136]  SS
+//   [fp+144]  mascara de bloqueio antiga
+//
+// O handler roda como uma chamada normal (rsp % 16 == 8) e o restorer
+// pede a volta do contexto (SYS_SIGRETURN / rt_sigreturn Linux).
+
+/// Qwords do contexto salvo no frame de sinal (sem o restorer).
+pub const SIG_CTX_WORDS: usize = 21;
+
+/// Vetor de excecao → sinal POSIX (0 = nao entrega).
+pub fn exception_signal(vec: usize) -> usize {
+    match vec {
+        0 => 8,   // #DE -> SIGFPE
+        1 => 5,   // #DB -> SIGTRAP
+        3 => 5,   // #BP -> SIGTRAP
+        4 => 5,   // #OF -> SIGTRAP (aprox.)
+        6 => 4,   // #UD -> SIGILL
+        13 => 11, // #GP -> SIGSEGV
+        14 => 11, // #PF -> SIGSEGV
+        16 => 8,  // #MF -> SIGFPE
+        17 => 7,  // #AC -> SIGBUS
+        19 => 8,  // #XM -> SIGFPE
+        _ => 0,
+    }
+}
+
+/// Entrega o sinal da exceção `vec` ao processo atual se houver handler
+/// instalado e o fault veio do ring 3. Reescreve o frame de exceção para
+/// o iretq cair no handler. Retorna true se entregou.
+pub unsafe fn deliver_signal(frame: *mut crate::syscall::Frame, vec: usize) -> bool {
+    let signum = exception_signal(vec);
+    let pcb = current_pcb();
+    if pcb.is_null() || frame.is_null() || signum == 0 || signum >= 32 {
+        return false;
+    }
+    let h = (*pcb).sig_handler[signum];
+    if h == 0 || h == 1 {
+        return false; // default/ignorar: segue pro dump
+    }
+    if !crate::syscall::user_range_ok(h, 1) {
+        return false;
+    }
+    let bit = 1usize << (signum - 1);
+    if (*pcb).sig_blocked & bit != 0 {
+        return false; // bloqueado: fica pendente (sem fila por ora)
+    }
+    // Exceções com código de erro da CPU empurram 1 qword a mais antes do
+    // RIP (ver isr_common_err em syscall_entry.asm): o frame da CPU começa
+    // em base+16 com o error code e o RIP em base+17.
+    let has_err = matches!(vec, 8 | 10 | 11 | 12 | 13 | 14 | 17);
+    let base = frame as *mut usize;
+    let o = 16 + if has_err { 1 } else { 0 };
+    let cs = *base.add(o + 1);
+    if cs & 3 != 3 {
+        return false; // fault no kernel: nunca entrega
+    }
+    let rsp = *base.add(o + 3);
+    let total = (1 + SIG_CTX_WORDS) * 8;
+    if rsp < total + 64 {
+        return false;
+    }
+    // Alinha como chamada de funcao: no handler, rsp % 16 == 8.
+    let fp = ((rsp - total) & !15usize) - 8;
+    if !crate::syscall::user_range_ok(fp, total) {
+        return false;
+    }
+    let out = fp as *mut usize;
+    out.write((*pcb).sig_restorer[signum]);
+    let ctx = out.add(1);
+    let gprs = [
+        (*frame).r15, (*frame).r14, (*frame).r13, (*frame).r12, (*frame).r11,
+        (*frame).r10, (*frame).r9, (*frame).r8, (*frame).rdi, (*frame).rsi,
+        (*frame).rbp, (*frame).rbx, (*frame).rdx, (*frame).rcx, (*frame).rax,
+    ];
+    for (i, v) in gprs.iter().enumerate() {
+        ctx.add(i).write(*v);
+    }
+    ctx.add(15).write(*base.add(o)); // RIP interrompido
+    ctx.add(16).write(*base.add(o + 1)); // CS
+    ctx.add(17).write(*base.add(o + 2)); // RFLAGS
+    ctx.add(18).write(*base.add(o + 3)); // RSP
+    ctx.add(19).write(*base.add(o + 4)); // SS
+    ctx.add(20).write((*pcb).sig_blocked);
+    (*pcb).sig_blocked |= bit; // bloqueia durante o handler
+    // Handler: RDI = sinal; RSI/RDX zerados (sem SA_SIGINFO por ora).
+    (*frame).rdi = signum;
+    (*frame).rsi = 0;
+    (*frame).rdx = 0;
+    *base.add(o) = h;
+    *base.add(o + 1) = 0x1B;
+    *base.add(o + 2) |= 0x200; // RFLAGS com IF ligado
+    *base.add(o + 3) = fp;
+    *base.add(o + 4) = 0x23;
+    true
+}
+
+/// Ajusta a mascara de sinais bloqueados (rt_sigprocmask). `how`:
+/// 0 = BLOQUEAR, 1 = DESBLOQUEAR, 2 = DEFINIR. Retorna a mascara antiga,
+/// ou usize::MAX se `how` for invalido.
+pub unsafe fn sig_mask(how: usize, mask: usize) -> usize {
+    let pcb = current_pcb();
+    if pcb.is_null() {
+        return usize::MAX;
+    }
+    let old = (*pcb).sig_blocked;
+    (*pcb).sig_blocked = match how {
+        0 => old | mask,
+        1 => old & !mask,
+        2 => mask,
+        _ => return usize::MAX,
+    };
+    old
+}
+
 pub unsafe fn scheduler() {
     let cur_pcb = current_pcb();
     if cur_pcb.is_null() {
         return;
     }
-    // Primeira passada: do próximo após o atual até o fim da lista.
+    let now = crate::drivers::pit::now_ms();
+
+    // Contabiliza o processo que está saindo:
+    // - esgotou o quantum → desce um nível (mais CPU, menos prioridade);
+    // - soltou a CPU cedo (I/O, sleep, bloqueio) → sobe um nível.
+    // last_run_ms == 0 = nunca rodou (sem conta).
+    if (*cur_pcb).last_run_ms != 0 {
+        let ran = now.wrapping_sub((*cur_pcb).last_run_ms);
+        let slice = sched_slice_ms((*cur_pcb).prio);
+        if ran >= slice {
+            if (*cur_pcb).prio + 1 < SCHED_LEVELS {
+                (*cur_pcb).prio += 1;
+            }
+        } else if ran * 4 < slice && (*cur_pcb).prio > 0 {
+            (*cur_pcb).prio -= 1;
+        }
+    }
+
+    // Escolha: menor prio (mais alta) entre os Running, mantendo o
+    // round-robin dos empatados (começa depois do atual e dá a volta).
+    // O envelhecimento entra na mesma passada: quem está parado há
+    // mais de SCHED_AGING_MS é tratado como nível 0.
     let mut next: *mut PCB = core::ptr::null_mut();
+    let mut next_prio = u8::MAX;
     let mut p = (*cur_pcb).next;
-    while !p.is_null() {
-        if (*p).pid != CURRENT_PID && (*p).state == ProcState::Running {
-            next = p;
+    let mut pass = 0;
+    loop {
+        while !p.is_null() && (pass == 0 || p != cur_pcb) {
+            if (*p).pid != CURRENT_PID && (*p).state == ProcState::Running {
+                let mut pr = (*p).prio;
+                if (*p).last_run_ms != 0
+                    && now.wrapping_sub((*p).last_run_ms) > SCHED_AGING_MS
+                {
+                    pr = 0;
+                }
+                if pr < next_prio {
+                    next_prio = pr;
+                    next = p;
+                }
+            }
+            p = (*p).next;
+        }
+        if pass == 1 {
             break;
         }
-        p = (*p).next;
-    }
-    // Segunda passada (wrap): do início da lista até o atual.
-    if next.is_null() {
-        let mut q = PROCESS_LIST;
-        while !q.is_null() && q != cur_pcb {
-            if (*q).pid != CURRENT_PID && (*q).state == ProcState::Running {
-                next = q;
-                break;
-            }
-            q = (*q).next;
-        }
+        pass = 1;
+        p = PROCESS_LIST;
     }
     if next.is_null() {
         return; // só o atual está Running; permanece em idle
     }
+    (*next).prio = next_prio; // aplica o envelhecimento
+    (*next).last_run_ms = now;
 
     // Frame da syscall Linux por processo (ver o comentario no PCB):
     // salva o frame global (do processo atual, que esta numa syscall
@@ -1206,8 +1520,9 @@ pub unsafe fn scheduler() {
                     // nao-zero (o zeramento pode comecar abaixo da arena
                     // de stacks, na cauda da arena anon — o tamanho
                     // denuncia o escritor) e sobe do topo idem.
-                    let arena_lo = 0x0700_0000usize;
-                    let arena_hi = 0x0801_0000usize;
+                    // Limites da região de stacks de kernel (só p/ o dump).
+                    let arena_lo = KERNEL_STACK_ARENA;
+                    let arena_hi = KERNEL_STACK_ARENA + KERNEL_STACK_ARENA_USED;
                     let mut lo = top;
                     while lo > arena_lo {
                         if *(lo as *const usize).sub(1) != 0 {

@@ -1655,7 +1655,7 @@ fn write_fix_screeninfo(arg: usize, info: &crate::drivers::vesa::FbInfo) {
     w16(arg, 72, 0); // capabilities
 }
 
-fn ioctl_tty(_fd: usize, cmd: usize, arg: usize) -> u64 {
+pub(crate) fn ioctl_tty(_fd: usize, cmd: usize, arg: usize) -> u64 {
     match cmd {
         0x5401 => {
             // TCGETS: struct termios (60 bytes, offsets verificados no host).
@@ -2013,6 +2013,29 @@ fn do_select_linux(
     }
     let _ = ready;
     count as u64
+}
+
+/// rt_sigreturn (caminho `syscall`): restaura o contexto salvo no frame de
+/// sinal e faz o stub do sysret voltar pro contexto interrompido. Devolve o
+/// RAX salvo (vira o rax do sysret).
+fn do_sigreturn_linux() -> u64 {
+    let rsp = crate::syscall::linux_user_rsp();
+    if !syscall::user_range_ok(rsp, crate::process::SIG_CTX_WORDS * 8) {
+        return errno(-14);
+    }
+    unsafe {
+        let ctx = rsp as *const usize;
+        let lf = star::linux_frame.as_mut_ptr();
+        for i in 0..15 {
+            *lf.add(i) = *ctx.add(i);
+        }
+        star::set_sigreturn_target(*ctx.add(15), *ctx.add(18), *ctx.add(17));
+        let pcb = process::current_pcb_pub();
+        if !pcb.is_null() {
+            (*pcb).sig_blocked = *ctx.add(20);
+        }
+        *ctx.add(14) as u64
+    }
 }
 
 // --- processos: fork/clone/execve (Linux) ---
@@ -2621,22 +2644,42 @@ pub fn linux_syscall_dispatch(
         11 => syscall::do_munmap(a1, a2) as u64,
         12 => syscall::do_brk(a1) as u64,
         13 => {
-            // rt_sigaction(signum, act, oldact, sigsetsize).
+            // rt_sigaction(signum, act, oldact, sigsetsize). Agora guarda
+            // de verdade: o kernel entrega sinais de excecao (2026-12-12).
             if a4 != 8 {
                 return errno(-22);
             }
-            if a3 != 0 {
-                if !syscall::user_range_ok(a3, 32) {
-                    return errno(-14);
+            syscall::do_sigaction(a1, a2, a3) as u64
+        }
+        14 => {
+            // rt_sigprocmask(how, set, oldset, sigsetsize).
+            if a4 != 8 {
+                return errno(-22);
+            }
+            let pcb = unsafe { process::current_pcb_pub() };
+            if pcb.is_null() {
+                return errno(-9);
+            }
+            unsafe {
+                if a3 != 0 {
+                    if !syscall::user_range_ok(a3, 8) {
+                        return errno(-14);
+                    }
+                    *(a3 as *mut u64) = (*pcb).sig_blocked as u64;
                 }
-                for i in 0..32 {
-                    w8(a3, i, 0);
+                if a2 != 0 {
+                    if !syscall::user_range_ok(a2, 8) {
+                        return errno(-14);
+                    }
+                    let mask = *(a2 as *const u64) as usize;
+                    if process::sig_mask(a1, mask) == usize::MAX {
+                        return errno(-22);
+                    }
                 }
             }
             0
         }
-        14 => 0, // rt_sigprocmask: sem sinais
-        15 => 0, // rt_sigreturn
+        15 => do_sigreturn_linux(),
         16 => do_ioctl_linux(a1, a2, a3),
         17 => do_pread_pwrite(a1, a2, a3, a4, false),
         18 => do_pread_pwrite(a1, a2, a3, a4, true),
@@ -3181,57 +3224,9 @@ pub fn linux_syscall_dispatch(
         199 => 0, // fremovexattr
         201 => crate::drivers::pit::now_ns() / 1_000_000_000, // time: segundos desde o boot (sem RTC)
         202 => {
-            // futex (2026-12-04, regressao do desktop): WAIT com espera
-            // de verdade. Antes o stub retornava 0 na hora, e qualquer
-            // waiter (ex.: o Xfbdev no input_mutex) girava em loop de
-            // syscalls a ~1,4M/s matando o scheduler de fome — o
-            // tick_hook so preempta a cada 200k syscalls, entao a sessao
-            // levava ~10 min para os 7000 yields do xstart e o desktop
-            // nunca subia no tempo do teste. Agora o WAIT cede a CPU
-            // (scheduler) ate *uaddr mudar; o retorno 0 apos o limite
-            // de yields e um wakeup espurio (legal: o chamador re-checa
-            // a condicao). WAKE e no-op: os waiters fazem polling do
-            // valor, entao nao ha lista de espera para acordar. O
-            // timeout (a4, timespec relativo) agora e honrado — o
-            // relogio real (PIT) existe desde 2026-12-04; sem timeout,
-            // o limite de yields faz o papel de timeout maximo.
-            let op = (a2 as u32) & 0x7f; // tira PRIVATE(128)/REALTIME(256)
-            match op {
-                0 => {
-                    // FUTEX_WAIT / FUTEX_WAIT_PRIVATE.
-                    if !syscall::user_range_ok(a1, 4) {
-                        return errno(-14);
-                    }
-                    let cur = unsafe { *(a1 as *const u32) };
-                    if cur != a3 as u32 {
-                        return errno(-11); // EAGAIN: valor ja mudou
-                    }
-                    let deadline = if a4 != 0 {
-                        read_timespec_ns(a4 as usize).map(|ns| {
-                            crate::drivers::pit::now_ns().saturating_add(ns)
-                        })
-                    } else {
-                        None
-                    };
-                    for _ in 0..100_000 {
-                        if let Some(d) = deadline {
-                            if crate::drivers::pit::now_ns() >= d {
-                                return errno(-110); // ETIMEDOUT
-                            }
-                        }
-                        unsafe {
-                            crate::process::scheduler();
-                        }
-                        let cur2 = unsafe { *(a1 as *const u32) };
-                        if cur2 != a3 as u32 {
-                            return 0;
-                        }
-                    }
-                    0 // wakeup espurio apos o limite; o chamador retenta
-                }
-                1 => 0, // FUTEX_WAKE / FUTEX_WAKE_PRIVATE: sem lista; polling
-                _ => 0, // demais ops (REQUEUE, PI, BITSET...): nao implementadas
-            }
+            // futex: WAIT bloqueia de verdade (fila em kernel/futex.rs) e
+            // WAKE acorda. A mesma implementacao da ABI nativa (34).
+            syscall::do_futex(a1, a2, a3, a4) as u64
         }
         203 => 0, // sched_setaffinity (duplicado, ver 159)
         204 => {

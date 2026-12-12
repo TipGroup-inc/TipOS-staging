@@ -1,6 +1,6 @@
 [package]
 name = "ovsbos-orra"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2021"
 description = "OvsbOS ORRA - reescrita do kernel em Rust (migrando de Zig/C)"
 

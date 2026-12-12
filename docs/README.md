@@ -1,60 +1,64 @@
 # docs/ — Índice da Documentação
 
-> moe moe kyun <3 — aqui mora a sabedoria do TipOS. Leia o que é **atual** primeiro;
-> os docs marcados como **histórico** contam o passado (não refletem o código de hoje).
+> moe moe kyun <3 — aqui mora a sabedoria do TipOS. O kernel atual é o
+> **OvsbK (Rust)**; o OvsbMk (C/Zig) fica preservado como legado.
 
-## 📖 Por onde começar (novato)
+## 📖 Por onde começar
 
 | Ordem | Doc | Pra quê |
 |-------|-----|---------|
-| 1 | `../README.md` | Visão geral, subsistemas, syscalls, Linux ELF compat |
-| 2 | `../AGENTS.md` | Contexto rápido + como buildar + convenções |
-| 3 | `KERNEL.md` | **A bíblia do kernel** — boot, IDT, syscalls, drivers, FS, shell, ELF64 |
-| 4 | `KANBAN.md` | **Board + regras de fluxo** (Kanban/Lean + XP, squads, sprints) |
-| 5 | `tipos-tutorial.md` | Como escrever/compilar/rodar programas pro TipOS (libc própria, Mach-O) |
-| 6 | `../TUTORIAL_APPS.txt` | Protocolo dos apps gráficos (DISP, memória compartilhada) |
+| 1 | [`../README.md`](../README.md) | Visão geral do TipOS (kernel Rust, FHS, desktop) |
+| 2 | `KANBAN.md` | Board e regras de fluxo (Kanban/Lean + XP) |
+| 3 | `tipos-tutorial.md` | Como escrever/compilar programas pro TipOS |
+| 4 | `tipos-dev-stack.md` | Ferramentas e fluxo de desenvolvimento |
+| 5 | `processos/` | Crônicas, planos e manuais do caminho até aqui |
 
-> **Programas nativos novos?** O tutorial de apps mora no repo
-> **TipGroup-inc/TipOS-programs** (README dele): fluxo Zig freestanding → ELF
-> (sem libc) + o fluxo C com libc própria. O `tipos-tutorial.md` abaixo é a
-> versão local/legada do fluxo C.
+## ✅ Atual (kernel Rust OvsbK)
 
-## ✅ Atual
+- **`desktop-requirements.md`** — requisitos do desktop (RAM mínima,
+  mapa dos ELFs, limiar medido, diagnóstico da "tela verde").
+- **`init-e-memoria.md`** — script `/etc/init`, arena anônima, refcount,
+  stacks, comando `mem`.
+- **`low-spec-target.md`** — alvo de 10 MHz / 230 MB: escalonador MLFQ
+  (feito) e o estado do alvo de RAM.
+- **`rootfs-layout.md`** — FHS do TipOS (`/bin`, `/share`, `/home/user`,
+  sem `/usr`) e o overlay `rootfs-extra`.
+- **`SYSCALL-FRAME-LAYOUT.md`** — layout do frame de retorno ao ring 3
+  (syscall / fork / clone / execve).
+- **`tipos-tutorial.md`** e **`tipos-dev-stack.md`** — desenvolvimento.
+- **`KANBAN.md`** — fluxo do projeto.
 
-- **`KERNEL.md`** — kernel em detalhe (arquitetura, boot, IDT, syscalls, VGA/VESA,
-  teclado, ATA, FAT32, PIT, RTC, shell, userland, ELF64 loader, debugging). ~1570 linhas de amor.
-- **`tipos-tutorial.md`** — passo a passo de programas userland (libc própria, Mach-O).
-- **`tipos-dev-stack.md`** — fluxo de desenvolvimento e stack (ferramentas, build).
+## 🕰️ Processos do desenvolvimento → `processos/`
+
+Crônicas (caçada do Xorg/XKB, debug do X11), manuais, estudos e planos
+antigos (Kora, visão, equipes, Doca) e a documentação do kernel legado
+OvsbMk (`KERNEL.md`, removido do repo em 2026-12-12). São contexto
+histórico: não são referência do código de hoje. Índice completo em
+[`processos/README.md`](processos/README.md).
 
 ## 📊 UML — Diagramas do projeto
 
-Gerados com **PlantUML** a partir dos `.puml` (edite o `.puml` e rode `plantuml -tpng <arquivo>` pra regenerar):
+Fontes `.puml` em `uml/` (edite o `.puml` e rode `plantuml -tpng
+<arquivo>` pra regenerar).
+
+> ⚠️ Os `.puml` foram atualizados em 2026-12-12 pro kernel Rust
+> (OvsbK), mas as imagens `.png`/`.svg` ainda são da versão antiga do
+> OvsbMk: o `plantuml` não está instalado neste ambiente. Regenerar
+> quando der.
 
 | Diagrama | O que mostra |
 |----------|--------------|
-| `uml/arquitetura.png` | Componentes: kernel OvsbMk, userland, repos irmãos, QEMU |
-| `uml/boot.png` | Sequência: GRUB → boot64.asm → kmain → shell_init (HELLO + DISP) |
-| `uml/syscall.png` | Caminho do ring 3 ao ring 0 (int 0x80, XNU, tradução Linux) |
-| `uml/exec_elf64.png` | Exec de ELF64 musl (child PML4, hugepages, aux vector) |
-| `uml/processos.png` | Ciclo de vida dos processos (PCB, scheduler RR) |
-| `uml/kernel_modulos.png` | Módulos do kernel e dependências (drivers, fs, lib) |
-| `uml/deploy.png` | Build (make all/userland) → ISO + disk.img → QEMU |
-
-Exemplos diretos: `![Arquitetura](uml/arquitetura.png)`
-
-## 🕰️ Histórico / arquivado
-
-> Documentos da época da migração OvsbMkM → TipOS, do planejamento ou de subsistemas
-> que já morreram. Servem de contexto histórico — **não** use como referência de código.
-
-- **`Kora os Doc v1.md`** — plano de desenvolvimento do projeto (antes se chamava "Kora os").
-- **`tipos-plano.md`** — plano de migração OvsbMkM → TipOS (checklist concluída).
-- **`tipos-vision.md`** — visão do sistema na fase de organização.
-- **`tipos-equipes-e-estrutura.md`** — organização do código por equipes (fase inicial).
-- **`tipos-doca.md`** — arquitetura da **Doca (Dock HAL)**; `src/dock` foi removido do repo.
+| `uml/arquitetura.png` | Componentes: kernel OvsbK, overlay do TipOS, initramfs, OvsbOs |
+| `uml/boot.png` | Sequência: GRUB → boot.asm → kmain → tipsh → /etc/init → desktop |
+| `uml/syscall.png` | Ring 3 → ring 0: `int 0x80` nativo e `syscall` Linux |
+| `uml/exec_elf64.png` | Exec de ELF64 musl (fork, spawn_elf, arena) |
+| `uml/processos.png` | Ciclo de vida dos processos (PCB, scheduler RR, reap) |
+| `uml/kernel_modulos.png` | Módulos do OvsbK e dependências |
+| `uml/deploy.png` | Build (make all/run) → ISO + disk.img → QEMU |
 
 ## 🧹 Manutenção
 
-- Ao mudar estrutura de diretórios ou APIs, atualize `KERNEL.md` e `../AGENTS.md`.
-- Docs novos entram neste índice com o status correto (atual/histórico).
+- Ao mudar estrutura de diretórios ou APIs, atualize o índice e o
+  `../README.md`.
+- Docs que descrevem o caminho do desenvolvimento vão pra `processos/`.
 - Padrão de escrita: português BR, estilo moe moe kyun <3

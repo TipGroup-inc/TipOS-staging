@@ -9,8 +9,8 @@
 //   - so PT_LOAD e carregado (filesz copiado, resto zerado = .bss);
 //   - p_vaddr precisa estar em RAM livre: >= 0x00400000 (binarios
 //     Linux nao-PIE carregam em 0x400000), < 0x40000000, fora do
-//     kernel (0x08000000..0x09000000) e fora das arenas
-//     (0x04000000..0x08000000: stacks de usuario, mmap, stacks de kernel);
+//     kernel (0x06800000..0x10000000) e fora das arenas
+//     (0x04000000..0x06800000: stacks, mmap, arena anonima);
 //   - `execve` REUTILIZA o PCB atual (mesmo pid, como no POSIX): o
 //     frame de interrupcao da syscall e reescrito para o entry point
 //     novo (ver syscall.rs `do_execve`);
@@ -83,11 +83,13 @@ fn vaddr_ok(va: u64) -> bool {
     // Binarios Linux nao-PIE carregam em 0x400000 (BusyBox musl
     // estatico); os ELFs do ORRA usam 0x02000000+. Abaixo de 4 MB
     // fica o legado/BIOS (0..1 MB) — nunca carregar la. Exclui as
-    // arenas (stacks/mmap 0x04000000..0x08000000) e o kernel.
+    // arenas (stacks de usuário 0x04000000 + arena anônima até
+    // 0x06800000) e a faixa do kernel/stacks/frames até 0x10000000
+    // (base do kernel em linker.ld = 0x06800000).
     va >= 0x0040_0000
         && va < 0x4000_0000
-        && !(0x0400_0000..0x0800_0000).contains(&va)
-        && !(0x0800_0000..0x0900_0000).contains(&va)
+        && !(0x0400_0000..0x0680_0000).contains(&va)
+        && !(0x0680_0000..0x1000_0000).contains(&va)
 }
 
 /// Carrega os segmentos PT_LOAD de `bytes` na memoria. Retorna
@@ -95,7 +97,7 @@ fn vaddr_ok(va: u64) -> bool {
 // Bases de carga p/ ELFs ET_DYN (PIE / shared object, ex.: ld-musl e
 // binarios dinamicos). ET_EXEC carrega no p_vaddr absoluto (base 0);
 // ET_DYN carrega em base + p_vaddr. Regioes livres no espaco user
-// (< 1 GB, acima do kernel 0x08000000..0x09000000 e das arenas).
+// (< 1 GB, acima do kernel 0x06800000..0x10000000 e das arenas).
 // Programa dinamico em 0x10000000, interpretador em 0x20000000.
 // Sem isso, o ld-musl (LOAD em vaddr 0) falhava o vaddr_ok e nenhum
 // binario dinamico (Xorg, Openbox dinamico, etc.) rodava.
@@ -226,6 +228,12 @@ fn load_segments(bytes: &[u8], base: u64) -> Option<(u64, usize, u64)> {
             return None;
         }
         if offset + filesz > bytes.len() {
+            return None;
+        }
+        // Carregamento dinamico (2026-12-12): se o segmento cai acima da
+        // RAM fisica real (ex.: fvwm em 0x32000000 com 230 MB), mapeia o
+        // vaddr para frames baixos. Abaixo do limite é no-op (identidade).
+        if !crate::paging::ensure_dynamic_range(vaddr as usize, memsz) {
             return None;
         }
         unsafe {
@@ -492,9 +500,24 @@ pub fn spawn_elf(path: &str, argv: &[&[u8]]) -> usize {
         return 0;
     }
     unsafe {
+        // execve troca a imagem: solta os blocos da arena do processo
+        // antigo (no fork eles podem ser compartilhados com o pai; o
+        // refcount decide se libera de fato). Bits de blocos que já
+        // saíram (munmap) não existem mais no bitset.
+        process::mem_release_all(pcb);
         (*pcb).brk_base = (loaded.brk_base + 4095) & !4095;
         (*pcb).brk_end = (*pcb).brk_base;
         (*pcb).dyn_base = loaded.dyn_base;
+        // execve reseta os handlers de sinal (Linux): os tratados
+        // voltam ao default; SIG_IGN continua ignorado. A mascara de
+        // bloqueio permanece.
+        for i in 0..32 {
+            if (*pcb).sig_handler[i] != 1 {
+                (*pcb).sig_handler[i] = 0;
+            }
+            (*pcb).sig_flags[i] = 0;
+            (*pcb).sig_restorer[i] = 0;
+        }
         (*pcb).pid
     }
 }

@@ -134,10 +134,10 @@ tipos/
 all: tipos.iso
 
 run: tipos.iso
-    qemu-system-x86_64 -cdrom $< -m 512M -serial stdio
+    qemu-system-x86_64 -cdrom $< -m 1024M -serial stdio
 
 debug: tipos.iso
-    qemu-system-x86_64 -cdrom $< -m 512M -s -S -serial stdio &
+    qemu-system-x86_64 -cdrom $< -m 1024M -s -S -serial stdio &
     gdb -ex "target remote :1234" -ex "symbol-file kernel/tipos.elf"
 
 tipos.iso: kernel/tipos.elf

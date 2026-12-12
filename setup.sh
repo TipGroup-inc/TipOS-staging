@@ -1,13 +1,17 @@
 #!/bin/bash
 # Setup automático do TipOS
 # Uso: ./setup.sh
+#
+# O kernel atual é o OvsbK (Rust, no_std): precisa de cargo + o target
+# x86_64-unknown-none, nasm e as ferramentas da ISO (grub, xorriso).
+# O kernel legado OvsbMk (C/Zig) saiu do repo em 2026-12-12.
 
 echo "════════════════════════════════════════════"
 echo "🚀 SETUP DO TipOS"
 echo "════════════════════════════════════════════"
 
-# 1. Dependências
-echo "📦 [1/3] Verificando dependências..."
+# 1. Dependências do host
+echo "📦 [1/2] Verificando dependências..."
 DEPS="gcc nasm qemu-system-x86 mtools grub2-common xorriso"
 for dep in $DEPS; do
     if ! command -v $dep &> /dev/null; then
@@ -17,33 +21,14 @@ for dep in $DEPS; do
     fi
 done
 
-# 2. Zig
-echo "📦 [2/3] Verificando Zig..."
-if ! command -v zig &> /dev/null; then
-    cd ~
-    wget https://ziglang.org/download/0.16.0/zig-x86_64-linux-0.16.0.tar.xz
-    tar -xf zig-x86_64-linux-0.16.0.tar.xz
-    mkdir -p ~/.local
-    mv zig-x86_64-linux-0.16.0 ~/.local/
-    sudo ln -s ~/.local/zig-x86_64-linux-0.16.0/zig /usr/local/bin/zig
-    echo "✅ Zig instalado"
+# 2. Rust (o kernel OvsbK é no_std)
+echo "📦 [2/2] Verificando Rust..."
+if ! command -v cargo &> /dev/null; then
+    echo "⚠️  cargo não encontrado: instale o Rust em https://rustup.rs"
 else
-    echo "✅ Zig já instalado"
+    echo "✅ cargo $(cargo --version)"
+    rustup target add x86_64-unknown-none 2>/dev/null || true
 fi
-
-# 3. Correções
-echo "📝 [3/3] Aplicando correções..."
-cd ~/TipOS-staging
-
-# Caminho do Zig
-sed -i 's|/home/.*/\.local/zig-x86_64-linux-0.16.0/zig|$(HOME)/.local/zig-x86_64-linux-0.16.0/zig|' OvsbMk/Makefile
-
-# Inline assembly
-sed -i 's|"inw %1, %0" : "=a"(buf\[i\]) : "Nd"(ATA_DATA)|"inw %w1, %0" : "=a"(buf[i]) : "d"(ATA_DATA)|' OvsbMk/drivers/ata.c
-sed -i 's|"inw %1, %0" : "=a"(d) : "Nd"(ATA_DATA)|"inw %w1, %0" : "=a"(d) : "d"(ATA_DATA)|' OvsbMk/drivers/ata.c
-sed -i 's|"outw %0, %1" :: "a"(d), "Nd"(ATA_DATA)|"outw %0, %w1" :: "a"(d), "d"(ATA_DATA)|' OvsbMk/drivers/ata.c
-sed -i 's|"inw %1, %0" : "=a"(v) : "Nd"(p)|"inw %w1, %0" : "=a"(v) : "d"(p)|' OvsbMk/drivers/usb.c
-sed -i 's|"outw %0, %1" :: "a"(v), "Nd"(p)|"outw %0, %w1" :: "a"(v), "d"(p)|' OvsbMk/drivers/usb.c
 
 echo "════════════════════════════════════════════"
 echo "✅ SETUP COMPLETO!"

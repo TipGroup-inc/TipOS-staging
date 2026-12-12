@@ -1,12 +1,10 @@
 # moe moe kyun <3
 # Makefile raiz do TipOS ~ agora com o kernel em Rust, hihi!
 # Kernel: delega pro OvsbK/ (Rust puro, Makefile interno).
-# O OvsbMk/ C+Zig fica guardado como legado, baka~ (não some, só descansa).
 # Userland: compila .c → .macho → mcopy pro disk.img.
 
 # Variáveis de caminho
 KERNEL_DIR := OvsbK
-LEGACY_KERNEL_DIR := OvsbMk
 ISO        := TipOS.iso
 
 # Userland do kernel Rust: o OvsbK embute o initramfs via OVSB_OS_ROOT.
@@ -20,7 +18,7 @@ KERNEL_ENV    := $(if $(OVSB_OS_ROOT),OVSB_OS_ROOT=$(OVSB_OS_ROOT),) \
                  TIPOS_USERLAND=$(TIPOS_USERLAND)
 
 # Metas que sempre executam
-.PHONY: all kernel iso disk run run-curses run-test clean userland userland-bin test-symlinks test-elf-boot FORCE userland-tipos ovsb-userland
+.PHONY: all kernel iso disk run run-curses run-test clean userland userland-bin FORCE userland-tipos ovsb-userland
 
 # FORCE: disk.img é reconstruído em todo `make run*` — assim os 4 executáveis
 # embutidos (assets/x11-runtime.tar.gz) e o boot.conf mais recentes entram
@@ -53,7 +51,7 @@ kernel: ovsb-userland userland-tipos
 # (o diretório iso/ do OvsbK já tem o grub.cfg fofinho, hihi~)
 iso: kernel
 	cp $(KERNEL_DIR)/build/kernel.elf $(KERNEL_DIR)/iso/boot/kernel.elf
-	grub-mkrescue -o $(ISO) $(KERNEL_DIR)/iso 2>/dev/null || true
+	grub-mkrescue -o $(ISO) $(KERNEL_DIR)/iso
 
 # disk.img: imagem ext2 com a FHS unificada (sem /usr) + dash estatico
 # O VFS do kernel prefere ext2; FAT32 so serve de fallback legado.
@@ -70,21 +68,13 @@ disk.img: userland-bin FORCE
 userland: disk.img
 	@echo "✅ Userland compilado (FHS sem /usr, /bin/sh -> dash)"
 
-# test-symlinks: valida o resolvedor ext2 contra imagens reais (host, sem QEMU)
-test-symlinks:
-	bash tools/test-symlinks.sh
-
-# test-elf-boot: QEMU headless — ELF musl estatico roda da rootfs ext2
-test-elf-boot:
-	bash tools/test-elf-boot.sh
-
 # RAM do desktop: 1 GiB NÃO é luxo, baka~ >_<
 # Os ELFs do userland têm segmentos PT_LOAD em endereços altos fixos
 # (st 0x20000000, fvwm 0x32000000, FvwmIconMan 0x33000000, FvwmPager
 # 0x35000000, ~0x354908e0 no fim). Com menos de ~896 MB o loader
 # escreve em RAM que não existe, X/fvwm/st somem sem erro e sobra só
 # o cursor do X na tela. Documentado em docs/desktop-requirements.md.
-RUN_RAM ?= 1024M
+RUN_RAM ?= 4G
 
 # run: QEMU com VGA std
 run: all disk.img
@@ -103,10 +93,9 @@ run-test: all disk.img
 		-drive file=disk.img,format=raw,index=0 \
 		-serial file:build/boot.log -display none
 
-# clean: limpa build do kernel novo e do legado também, baka~ >_<
+# clean: limpa o build do kernel e do overlay do TipOS, kyun~
 clean:
 	$(MAKE) -C $(KERNEL_DIR) clean
 	$(MAKE) -C $(USERLAND_DIR) clean
-	$(MAKE) -C $(LEGACY_KERNEL_DIR) clean 2>/dev/null || true
 	rm -f $(ISO) disk.img
 	rm -rf build/

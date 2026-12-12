@@ -32,6 +32,8 @@ mod drivers;
 mod compat;
 mod anon;
 mod drm; // Fase 7: DRM minimo (/dev/dri/card0, virgl)
+mod frames; // frames fisicos 4 KB p/ mapeamento dinamico de ELF
+mod futex; // fila de espera de FUTEX_WAIT/WAKE
 mod epoll;
 mod idt;
 mod initramfs;
@@ -227,6 +229,14 @@ pub extern "C" fn kmain(_magic: u32, mb_info: u32) -> ! {
 
     memory::GLOBAL_ALLOCATOR.init(hs, he);
 
+    // Fecha os primeiros 64 KB do espaço de endereço: o identity map do
+    // bootstrap cobre 0..1 GB, então escrever em NULL não faultava (ia
+    // pro IVT da BIOS). O HotSpot usa null checks (SIGSEGV) e qualquer
+    // deref de ponteiro nulo deve morrer, kyun~ <3
+    for va in (0..0x1_0000).step_by(0x1000) {
+        paging::unmap_4k(va);
+    }
+
     // Teste básico do alocador (Box). A memória é devolvida à lista livre
     // quando `x` sai do escopo (seu destrutor roda; o `Box` não tem).
     let x: usize = Box::into_raw(Box::new(42)) as usize;
@@ -292,19 +302,34 @@ pub extern "C" fn kmain(_magic: u32, mb_info: u32) -> ! {
             serial_write_str("Fase 4 ~ fb test pattern OK, kyun!\n");
         }
 
-        // Requisito de RAM do desktop: o FvwmPager termina em
-        // ~0x354908e0, então precisa de pelo menos ~896 MiB de RAM
-        // física. Abaixo disso o fvwm/st nem carregam e a tela fica
-        // só com o cursor do X. Avisa no serial em vez de falhar mudo.
+        // Requisito de RAM do desktop: desde o carregamento dinâmico de
+        // ELF (2026-12-12) os vaddr altos (FvwmPager termina em
+        // ~0x354908e0) são mapeados para frames físicos baixos, então o
+        // desktop cabe em ~240 MiB (medido). Abaixo disso quem não cabe
+        // é o GRUB, que precisa carregar o kernel (base 0x06800000 +
+        // initramfs) na RAM: ele falha ANTES do kernel, sem mensagem na
+        // serial. Avisa no serial pro caso ser útil.
         let ram_mib = multiboot_ram_mib(mb_info as usize);
         if ram_mib != 0 {
+            // Limite de RAM real + pool de frames p/ o mapeamento
+            // dinamico de ELF (vaddr acima da RAM). As regiões passadas
+            // são RAM que ninguém mais usa: acima do heap do kernel até
+            // a arena de stacks de kernel, e a folga baixa entre o fim
+            // do X (~8,6 MB) e 0x02000000 (antes do hello em 0x02100000).
+            paging::set_ram_limit(ram_mib * 1024 * 1024);
+            frames::add_region(he, process::KERNEL_STACK_ARENA);
+            frames::add_region(
+                process::KERNEL_STACK_ARENA + process::KERNEL_STACK_ARENA_USED,
+                paging::ram_limit(),
+            );
+            frames::add_region(0x00A0_0000, 0x0200_0000);
             serial_write_str("Fase 4 ~ RAM: ");
             serial_write_num(ram_mib);
             serial_write_str(" MiB");
-            // 895 e nao 896: a tag de memoria nao conta o primeiro MiB,
-            // entao QEMU -m 896M aparece aqui como 895 MiB (e funciona).
-            if ram_mib < 895 {
-                serial_write_str(" ~ POUCA! fvwm/st pedem -m 896M+, baka~ >_<\n");
+            // ~184 MiB é o piso medido (176M nem o GRUB carrega; 184M
+            // sobe o desktop inteiro). A tag não conta o primeiro MiB.
+            if ram_mib < 180 {
+                serial_write_str(" ~ POUCA! abaixo de ~184M o GRUB pode nao carregar o kernel, baka~ >_<\n");
             } else {
                 serial_write_str(" ~ ok, cabe o desktop, kyun!\n");
             }
@@ -331,7 +356,7 @@ pub extern "C" fn kmain(_magic: u32, mb_info: u32) -> ! {
         process::set_current_pid((*test_p).pid);
         // Watchpoint de hardware (debug do crash xstart 2026-12-04):
         // vigia a base da stack de kernel do pid 5 (sessao, 3a fatia
-        // de 8 KB da arena 0x0E000000) — o corruptor zerou a stack
+        // de 8 KB da arena 0x0A000000) — o corruptor zerou a stack
         // inteira dela e a #DB vai revelar o RIP do escritor.
         process::arm_watchpoint(0x0E00_4000);
         process::enter_userland(test_p);
@@ -352,6 +377,21 @@ fn init_thread() -> ! {
     // subia no tempo do teste. Com mascara (potencia de 2) nao ha
     // divisao e o ciclo volta a milhares por segundo.
     let mut n: u32 = 0;
+    // Flush periodico do display POR TEMPO (2026-12-05): o flush do
+    // tick_hook so dispara a cada 200k syscalls, e com o desktop parado
+    // o sistema faz pouquissimas syscalls (X bloqueado em poll, shell
+    // estacionado em read) — medido: 5 flushes no boot inteiro e ZERO
+    // em 60 s parado + entrada; a tela congelava no padrao da Fase 4
+    // mesmo com o fb contendo o desktop (PC sob KVM e screendump
+    // local). O flush aqui e por tempo (PIT, 100 ms = 10 Hz),
+    // independente da taxa de syscalls. O try_lock em scanout_flush
+    // serializa com o flush do tick_hook (um desiste, nao gira).
+    // (O flush tinha sido removido daqui em 2026-12-04 por "nao
+    // atualizar o display" — na epoca o flush usava buffers na stack
+    // do chamador, que travavam o TRANSFER, e nao havia try_lock: dois
+    // contextos flushando corrompiam a fila. Ambos estao corrigidos
+    // desde entao — buffers estaticos em BSS + FlushGuard/CtrlqGuard.)
+    let mut last_flush_ms: u64 = 0;
     loop {
         n = n.wrapping_add(1);
         if n & 0xFFFF == 0 {
@@ -360,12 +400,13 @@ fn init_thread() -> ! {
             }
             keyboard::keyboard_poll();
             drivers::ps2_mouse::poll_hw();
-            // Flush do display REMOVIDO daqui (2026-12-04): o flush
-            // periodico do init_thread nao atualiza o display (screendump
-            // parado na Fase 4 mesmo com o fb contendo o stipple e os
-            // comandos completando); o flush voltou para o tick_hook
-            // (contexto da syscall, que funcionava em 02:27), com
-            // try_lock em scanout_flush contra a concorrencia.
+            let now_ms = drivers::pit::now_ms();
+            if now_ms.wrapping_sub(last_flush_ms) >= 100
+                && drivers::vesa::is_virtio()
+            {
+                last_flush_ms = now_ms;
+                let _ = drivers::vesa::flush();
+            }
         }
     }
 }

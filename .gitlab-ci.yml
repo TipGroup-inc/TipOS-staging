@@ -10,31 +10,6 @@ variables:
 before_script:
   - apt-get update -qq && apt-get install -y -qq make nasm grub-pc-bin xorriso 2>&1 | tail -3
 
-build-kernel:
-  stage: build
-  image: gcc:latest
-  script:
-    - cd OvsbMk
-    - make clean
-    - make all
-  artifacts:
-    paths:
-      - OvsbMk/build/kernel.elf
-    expire_in: 1 week
-
-build-iso:
-  stage: build
-  image: gcc:latest
-  needs:
-    - build-kernel
-  script:
-    - cd OvsbMk
-    - make iso
-  artifacts:
-    paths:
-      - OvsbMk/OvsbMkM.iso
-    expire_in: 1 week
-
 build-userland:
   stage: build
   image: gcc:latest
@@ -45,15 +20,6 @@ build-userland:
     paths:
       - src/userland/build/
     expire_in: 1 week
-
-test-kernel:
-  stage: test
-  image: alpine:latest
-  needs:
-    - build-kernel
-  script:
-    - ls -la OvsbMk/build/kernel.elf
-    - file OvsbMk/build/kernel.elf | grep -q ELF && echo "Kernel ELF OK" || (echo "Not an ELF!"; exit 1)
 
 pages:
   stage: deploy

@@ -1,6 +1,6 @@
 /* OvsbOS Redondo - linker.ld - Kernel (Multiboot2 + Long Mode)
  * ENTRY(_start) -> bootstrap em boot.asm -> kmain (Rust).
- * End. 0x08000000, mapa identity 1GB (2MB pages) em boot.asm.
+ * End. 0x06800000, mapa identity 1GB (2MB pages) em boot.asm.
  *
  * Multiboot2: o cabecalho deve estar nos primeiros 32 KiB do arquivo.
  * .multiboot e a PRIMEIRA secao do ELF (offset 0x1000 apos os headers).
@@ -15,7 +15,7 @@ ENTRY(_start)
 
 SECTIONS
 {
-    . = 0x08000000;
+    . = 0x06800000;
 
     .multiboot ALIGN(8) : {
         KEEP(*(.multiboot))

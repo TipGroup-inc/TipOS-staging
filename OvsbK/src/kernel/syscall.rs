@@ -36,6 +36,26 @@ pub const SYS_DUP: usize = 27;
 pub const SYS_DUP2: usize = 28;
 pub const SYS_PIPE: usize = 29;
 pub const SYS_LSEEK: usize = 30;
+/// meminfo(out [usize; 3]): estado da arena anônima em out =
+/// [bump usado, bytes em blocos usados, entradas usadas]. O tipsh
+/// mostra com o comando `mem` (gerenciamento de memória, kyun~).
+pub const SYS_MEMINFO: usize = 31;
+/// sigaction(signum, act, oldact): instala/consulta handler. O struct
+/// segue o layout Linux x86-64 (32 bytes): handler@0, flags@8,
+/// restorer@16, mascara@24.
+pub const SYS_SIGACTION: usize = 32;
+/// sigreturn: chamada pelo restorer do handler para voltar ao contexto
+/// interrompido (o contexto está na stack do usuário, em RSP).
+pub const SYS_SIGRETURN: usize = 33;
+/// futex(addr, op, val, timeout_ptr): op 0 = WAIT, 1 = WAKE (a mesma
+/// semântica do futex(2) do Linux, mas pela ABI nativa do TipOS).
+pub const SYS_FUTEX: usize = 34;
+/// set_tls(addr): define a base do segmento FS (TLS) do processo.
+pub const SYS_SET_TLS: usize = 35;
+/// clockgettime(clockid, timespec*): [seg, nseg] desde o boot.
+pub const SYS_CLOCKGETTIME: usize = 36;
+/// nanosleep(timespec*): dorme cedendo a CPU até o deadline.
+pub const SYS_NANOSLEEP: usize = 37;
 
 pub const SYS_EXIT: usize = 1;
 pub const SYS_WRITE: usize = 2;
@@ -77,6 +97,182 @@ pub struct Frame {
     pub rcx: usize,
     pub rax: usize,
     pub vector: usize,
+}
+
+/// set_tls(addr): define a base do FS (TLS) do processo. Antes só dava
+/// pela camada Linux (arch_prctl); o HotSpot precisa pela ABI nativa.
+fn do_set_tls(addr: usize) -> usize {
+    let pcb = unsafe { process::current_pcb_pub() };
+    if pcb.is_null() {
+        return errno(-9);
+    }
+    unsafe { (*pcb).fs_base = addr };
+    crate::compat::linux::star::set_fs_base(addr);
+    0
+}
+
+/// clockgettime(clockid, ts): escreve timespec [seg, nseg]. Sem RTC,
+/// todos os clocks devolvem o tempo desde o boot (o mesmo do PIT).
+fn do_clockgettime(_clockid: usize, ts: usize) -> usize {
+    if ts == 0 || !user_range_ok(ts, 16) {
+        return errno(-14);
+    }
+    let ns = crate::drivers::pit::now_ns();
+    unsafe {
+        let p = ts as *mut usize;
+        p.write((ns / 1_000_000_000) as usize);
+        p.add(1).write((ns % 1_000_000_000) as usize);
+    }
+    0
+}
+
+/// nanosleep(req): dorme tv_sec/tv_nsec cedendo a CPU até o deadline do
+/// PIT. Sem preempção por timer: o scheduler roda a cada yield e os outros
+/// processos progridem.
+fn do_nanosleep(req: usize) -> usize {
+    if req == 0 || !user_range_ok(req, 16) {
+        return errno(-14);
+    }
+    let (sec, nsec) = unsafe { (*(req as *const usize), *(req as *const usize).add(1)) };
+    if nsec >= 1_000_000_000 {
+        return errno(-22);
+    }
+    let deadline = crate::drivers::pit::now_ns()
+        .saturating_add(sec as u64 * 1_000_000_000 + nsec as u64);
+    while crate::drivers::pit::now_ns() < deadline {
+        unsafe {
+            process::scheduler();
+        }
+    }
+    0
+}
+
+/// futex(addr, op, val, timeout): WAIT (op 0) bloqueia enquanto
+/// `*addr == val`; WAKE (op 1) acorda até `val` waiters. Igual ao
+/// futex(2) do Linux, compartilhado com a camada de compatibilidade.
+pub(crate) fn do_futex(addr: usize, op: usize, val: usize, timeout: usize) -> usize {
+    match op & 0x7f {
+        0 => crate::futex::wait(addr, val as u32, timeout) as usize,
+        1 => crate::futex::wake(addr, val),
+        _ => errno(-38), // ENOSYS (WAKE_OP/REQUEUE/etc ainda não)
+    }
+}
+
+/// sigaction(signum, act, oldact): instala ou consulta o handler de um
+/// sinal. Struct de 32 bytes no layout Linux x86-64: handler@0,
+/// flags@8, restorer@16, mascara@24. Vale para a ABI nativa e para a
+/// camada Linux (mesma tabela no PCB).
+pub(crate) fn do_sigaction(signum: usize, act: usize, oldact: usize) -> usize {
+    if signum == 0 || signum >= 32 {
+        return errno(-22); // EINVAL
+    }
+    if signum == 9 || signum == 19 {
+        return errno(-22); // SIGKILL/SIGSTOP nao tem handler
+    }
+    let pcb = unsafe { process::current_pcb_pub() };
+    if pcb.is_null() {
+        return errno(-9);
+    }
+    unsafe {
+        if oldact != 0 {
+            if !user_range_ok(oldact, 32) {
+                return errno(-14);
+            }
+            let o = oldact as *mut usize;
+            o.write((*pcb).sig_handler[signum]);
+            o.add(1).write((*pcb).sig_flags[signum] as usize);
+            o.add(2).write((*pcb).sig_restorer[signum]);
+            o.add(3).write((*pcb).sig_blocked);
+        }
+        if act != 0 {
+            if !user_range_ok(act, 32) {
+                return errno(-14);
+            }
+            let a = act as *const usize;
+            (*pcb).sig_handler[signum] = a.read();
+            (*pcb).sig_flags[signum] = a.add(1).read() as u32;
+            (*pcb).sig_restorer[signum] = a.add(2).read();
+        }
+    }
+    0
+}
+
+/// sigreturn (ABI nativa): o restorer do handler chamou int 0x80 com
+/// rax=33; o contexto interrompido está na stack do usuário (RSP do
+/// frame da syscall). Devolve os GPRs pro frame e o RIP/RSP/RFLAGS pro
+/// iretq. Retorna o RAX salvo (o dispatcher grava em f.rax).
+pub(crate) fn do_sigreturn(frame: *mut Frame) -> usize {
+    let base = frame as *mut usize;
+    let rsp = unsafe { *base.add(19) };
+    if !user_range_ok(rsp, process::SIG_CTX_WORDS * 8) {
+        return errno(-14);
+    }
+    unsafe {
+        let ctx = rsp as *const usize;
+        (*frame).r15 = ctx.read();
+        (*frame).r14 = ctx.add(1).read();
+        (*frame).r13 = ctx.add(2).read();
+        (*frame).r12 = ctx.add(3).read();
+        (*frame).r11 = ctx.add(4).read();
+        (*frame).r10 = ctx.add(5).read();
+        (*frame).r9 = ctx.add(6).read();
+        (*frame).r8 = ctx.add(7).read();
+        (*frame).rdi = ctx.add(8).read();
+        (*frame).rsi = ctx.add(9).read();
+        (*frame).rbp = ctx.add(10).read();
+        (*frame).rbx = ctx.add(11).read();
+        (*frame).rdx = ctx.add(12).read();
+        (*frame).rcx = ctx.add(13).read();
+        (*frame).rax = ctx.add(14).read();
+        set_ret_ctx(
+            frame,
+            [
+                ctx.add(15).read(),
+                ctx.add(16).read(),
+                ctx.add(17).read(),
+                ctx.add(18).read(),
+                ctx.add(19).read(),
+            ],
+        );
+        let pcb = process::current_pcb_pub();
+        if !pcb.is_null() {
+            (*pcb).sig_blocked = ctx.add(20).read();
+        }
+        ctx.add(14).read()
+    }
+}
+
+/// meminfo(ptr): escreve [bump, used, entries] da arena no buffer do
+/// user (3 usize). Só leitura da arena, nenhum efeito colateral.
+fn do_meminfo(arg: usize) -> usize {
+    if arg == 0 || !crate::syscall::user_range_ok(arg, 3 * core::mem::size_of::<usize>()) {
+        return errno(-14); // EFAULT
+    }
+    let (bump, used, entries) = crate::anon::stats();
+    unsafe {
+        let out = arg as *mut usize;
+        out.write(bump);
+        out.add(1).write(used);
+        out.add(2).write(entries);
+    }
+    0
+}
+
+/// ENOMEM da arena anônima, com o estado dela no serial: sem isso o
+/// "no memory" do userland não diz se a arena encheu por uso real,
+/// por tabela de blocos cheia ou por vazamento, kyun~ <3
+fn anon_enomem() -> usize {
+    let (bump, used, entries) = crate::anon::stats();
+    serial_write_str("[anon] ENOMEM bump=");
+    serial_write_num(bump);
+    serial_write_str(" used=");
+    serial_write_num(used);
+    serial_write_str(" entries=");
+    serial_write_num(entries);
+    serial_write_str(" pid=");
+    serial_write_num(process::current_pid());
+    serial_write_str("\n");
+    errno(-12)
 }
 
 fn errno(e: isize) -> usize {
@@ -702,10 +898,13 @@ pub(crate) fn do_open(path_addr: usize) -> usize {
     errno(-2) // ENOENT
 }
 
+/// PROT_WRITE do mmap(2) (PROT_READ=1, PROT_WRITE=2, PROT_EXEC=4).
+const PROT_WRITE: usize = 2;
+
 pub(crate) fn do_mmap(
     _addr: usize,
     len: usize,
-    _prot: usize,
+    prot: usize,
     flags: usize,
     fd: usize,
     off: usize,
@@ -717,12 +916,13 @@ pub(crate) fn do_mmap(
         }
         let base = crate::anon::alloc(len);
         if base == 0 {
-            return errno(-12); // ENOMEM — NUNCA devolver 0 como
+            return anon_enomem(); // ENOMEM — NUNCA devolver 0 como
             // "sucesso": o musl trataria 0 como mapeamento valido e
             // usaria o endereco 0 (fisico 0 / dado do kernel) como
             // memoria do processo (bug real 2026-12-04: arena exausta
             // -> mmap 0x8b000 do X devolveu 0 -> enframe/hlt).
         }
+        unsafe { process::mem_track(process::current_pcb_pub(), base) };
         return base;
     }
     match unsafe { process::fd_get(fd) } {
@@ -756,6 +956,17 @@ pub(crate) fn do_mmap(
                 return errno(-9);
             }
             let data = crate::initramfs::FILES[idx].data;
+            // Leitura pura (sem PROT_WRITE): devolve o proprio endereco
+            // do initramfs, que ja esta em RAM identity-mapped. Antes
+            // todo mmap de fonte/config copiava o arquivo inteiro pra
+            // arena e ocupava uma entrada da tabela: o X mapeando
+            // dezenas de fontes enchia as 256 entradas e estourava a
+            // arena de 48 MB (medido 2026-12-12: bump=48 MB, 256/256
+            // entradas no boot do desktop). Zero-copy resolve os dois,
+            // kyun~ <3
+            if prot & PROT_WRITE == 0 && off < data.len() {
+                return data.as_ptr() as usize + off;
+            }
             // off alem do EOF: mapeamento zerado de `len` bytes (o
             // Linux permite; acessar alem do EOF daria SIGBUS — aqui
             // devolve zeros). Antes retornava 0 ("sucesso" no
@@ -768,13 +979,14 @@ pub(crate) fn do_mmap(
             };
             let base = crate::anon::alloc(len);
             if base == 0 {
-                return errno(-12); // ENOMEM (nunca 0; ver acima)
+                return anon_enomem(); // ENOMEM (nunca 0; ver acima)
             }
             unsafe {
                 core::ptr::copy_nonoverlapping(data.as_ptr().add(off), base as *mut u8, n);
                 if len > n {
                     core::ptr::write_bytes((base as *mut u8).add(n), 0, len - n);
                 }
+                process::mem_track(process::current_pcb_pub(), base);
             }
             let _ = flags;
             base
@@ -785,11 +997,12 @@ pub(crate) fn do_mmap(
 
 /// munmap(addr, len): libera um bloco da arena anonima (fb/memfd: no-op).
 pub(crate) fn do_munmap(addr: usize, _len: usize) -> usize {
-    if crate::anon::free(addr) {
-        0
-    } else {
-        0 // fb, memfd e arquivos: sem liberacao (documentado)
-    }
+    // Solta o bit do PCB ANTES do free: o bloco pode ser reusado por outro
+    // processo logo depois, e o exit não pode soltar de novo (ver
+    // process::mem_untrack).
+    unsafe { process::mem_untrack(process::current_pcb_pub(), addr) };
+    let _ = crate::anon::free(addr);
+    0 // fb, memfd e arquivos: sem liberacao (documentado)
 }
 
 /// brk(addr): 0 = consulta; senao, ajusta o fim do heap do processo.
@@ -807,7 +1020,7 @@ pub(crate) fn do_munmap(addr: usize, _len: usize) -> usize {
 /// Teto do heap (brk) por processo. 4 MB: o do_brk reserva o teto
 /// INTEIRO de uma vez na arena anon, e o heap do X precisa de mais
 /// de 2 MB (com 2 MB o st morria com BadAlloc no CreatePixmap).
-/// A arena anon tem 48 MB (0x05000000-0x08000000) e 7 processos
+/// A arena anon tem 36 MB (0x04400000-0x06800000) e 7 processos
 /// concorrentes no desktop reservam 28 MB — cabe com o pixmap do
 /// wallpaper (4 MB) + mmaps de fontes. (Ver anon.rs.)
 const BRK_MAX: usize = 4 * 1024 * 1024;
@@ -840,15 +1053,37 @@ pub(crate) fn do_brk(addr: usize) -> usize {
             // (EXC vec=13, 2026-12-04, ao criar a janela do st).
             // Reservar tudo upfront impede qualquer overlap: o bump
             // allocator nunca entrega essa faixa a outro uso.
-            let base = crate::anon::alloc(BRK_MAX);
+            //
+            // alloc_uninit: a região é zerada sob demanda, só a faixa
+            // que o processo expõe (abaixo). Antes zerava os 4 MB
+            // inteiros no primeiro brk, mesmo que o malloc usasse 200 KB.
+            let base = crate::anon::alloc_uninit(BRK_MAX);
             if base == 0 {
-                return errno(-12); // ENOMEM
+                return anon_enomem(); // ENOMEM
             }
             (*pcb).brk_base = base;
             (*pcb).brk_end = base;
+            // Registra o bloco no PCB (o exit/execve devolve via bitset).
+            process::mem_track(pcb, base);
         }
         if addr < (*pcb).brk_base || addr > (*pcb).brk_base + BRK_MAX {
             return errno(-12);
+        }
+        // O Linux garante heap zerado: zera só o trecho recém-exposto
+        // [brk_end antigo, addr novo). Poupa CPU e touch dos 4 MB.
+        // Se o brk passou do limite de RAM (processo com imagem alta),
+        // mapeia as páginas dinamicamente antes de escrever.
+        if addr > (*pcb).brk_end {
+            if !crate::paging::ensure_dynamic_range((*pcb).brk_end, addr - (*pcb).brk_end) {
+                return errno(-12);
+            }
+            unsafe {
+                core::ptr::write_bytes(
+                    (*pcb).brk_end as *mut u8,
+                    0,
+                    addr - (*pcb).brk_end,
+                );
+            }
         }
         (*pcb).brk_end = addr;
         addr
@@ -903,6 +1138,22 @@ pub(crate) fn do_ioctl(fd: usize, cmd: usize, arg: usize) -> usize {
             } else {
                 errno(-38)
             }
+        }
+        Some(_) if fd <= 2 => {
+            // stdin/stdout/stderr (fd 0..2) nao tem entrada real na
+            // tabela (FD_FIRST = 3; o fd_get sempre devolve Some p/
+            // fd < 128, entao o braco None abaixo e inalcancavel p/
+            // eles): ioctls de TTY (TCGETS/TCSETS/TIOCGWINSZ/...) vao
+            // p/ o ioctl_tty do compat Linux — o mesmo que o
+            // do_ioctl_linux faz no final. E o que poe o stdin do
+            // shell em modo raw (o ash faz o mesmo pelo caminho
+            // Linux); sem isso o shell nao consegue ecoar o que e
+            // digitado ao digitar (bug 2026-12-05: o usuario digitava
+            // e nada aparecia ate o Enter — o read canonico nao ecoa
+            // no framebuffer, e o backspace era engolido pela edicao
+            // canonica do kernel). (A primeira versao deste fix
+            // colocou o roteamento no braco None — codigo morto.)
+            crate::compat::linux::syscalls::ioctl_tty(fd, cmd, arg) as usize
         }
         Some(_) => errno(-25), // ENOTTY
         None => errno(-9),
@@ -1499,6 +1750,12 @@ pub(crate) fn do_exit(code: usize) -> usize {
                 crate::compat::linux::elf::dyn_slot_release((*pcb).dyn_base);
                 (*pcb).dyn_base = 0;
             }
+            // Devolve pra arena todos os blocos do processo (brk/mmap),
+            // respeitando o refcount herdado no fork. Antes ninguém
+            // liberava e cada processo morto deixava memória presa.
+            process::mem_release_all(pcb);
+            (*pcb).brk_base = 0;
+            (*pcb).brk_end = 0;
             (*pcb).exit_code = code;
             (*pcb).state = process::ProcState::Zombie;
         }
@@ -1588,6 +1845,13 @@ pub extern "C" fn syscall_dispatch(frame: *mut Frame) {
         SYS_DUP2 => do_dup2(f.rdi, f.rsi),
         SYS_PIPE => do_pipe(f.rdi),
         SYS_LSEEK => do_lseek(f.rdi, f.rsi, f.rdx),
+        SYS_MEMINFO => do_meminfo(f.rdi),
+        SYS_SIGACTION => do_sigaction(f.rdi, f.rsi, f.rdx),
+        SYS_SIGRETURN => do_sigreturn(frame),
+        SYS_FUTEX => do_futex(f.rdi, f.rsi, f.rdx, f.r10),
+        SYS_SET_TLS => do_set_tls(f.rdi),
+        SYS_CLOCKGETTIME => do_clockgettime(f.rdi, f.rsi),
+        SYS_NANOSLEEP => do_nanosleep(f.rdi),
         _ => errno(-38), // -ENOSYS
     };
     f.rax = result;
@@ -1608,6 +1872,12 @@ pub extern "C" fn irq_dispatch(frame: *mut Frame) {
 #[no_mangle]
 pub extern "C" fn isr_default(frame: *mut Frame) {
     let vec = unsafe { (*frame).vector };
+    // Sinais (2026-12-12): exceção vinda do ring 3 com handler
+    // instalado vira entrega de sinal (SIGSEGV etc.) em vez de dump +
+    // halt. O handler roda no user e volta por sigreturn.
+    if unsafe { process::deliver_signal(frame, vec) } {
+        return;
+    }
     // Watchpoint de hardware (DR0): vec 1 = #DB. Imprime o DR6 (qual
     // breakpoint disparou) e o RIP — o RIP e a instrucao DEPOIS da
     // escrita que bateu no watchpoint (o escritor e identificado por

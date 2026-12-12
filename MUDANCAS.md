@@ -95,7 +95,7 @@ demand paging e aplicar 4 patches binários no executável do Xorg.
 - /bin/xkbcomp 1.4.7 rebuildado (o anterior estava zerado)
 - def.xkm: keymap compilado instalado em share/X11/xkb/compiled/
 
-## Binário do Xorg (4 patches documentados em docs/XORG-XKB-CAÇADA.md)
+## Binário do Xorg (4 patches documentados em docs/processos/XORG-XKB-CAÇADA.md)
 1. FBDevPreInit: jne -> jmp após LoadSubModule("shadow") falho
 2. RunXkbComp: retorna "def" imediatamente (pula Popen/fork)
 3. rodata "/bin/sh" substituída por "def" (string sacrificada)

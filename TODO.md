@@ -564,7 +564,7 @@ Ring 3 / Proteção ───────────┬────────
 | 22/08/26 | **fork/execve/waitpid reais** (#72): cópia eager do espaço de usuário, frame iretq do filho, execve ELF substituindo imagem |
 | 22/08/26 | **SYS_readv/writev** — sem readv todo fread do musl falhava (o __stdio_read sempre usa readv) |
 | 22/08/26 | **Demand paging** no PF handler (frame zerado on-demand p/ regiões cobertas) |
-| 22/08/26 | **Xorg 21.1.13 inicializa como servidor**: keymap XKB carregado (missing=0x0), pipes X11 criados, /dev/input/mice lido, framebuffer renderizando — ver docs/XORG-XKB-CAÇADA.md |
+| 22/08/26 | **Xorg 21.1.13 inicializa como servidor**: keymap XKB carregado (missing=0x0), pipes X11 criados, /dev/input/mice lido, framebuffer renderizando — ver docs/processos/XORG-XKB-CAÇADA.md |
 | HOJE | **Shell line editing** (Home/End/Del, ^A/^E/^K/^U/^W/^L) |
 | HOJE | **Shell PATH search** (/BIN/, /USR/BIN/, /LOCAL/BIN/) |
 | HOJE | **Redirection** `>` (write) e `>>` (append) |

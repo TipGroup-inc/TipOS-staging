@@ -143,21 +143,36 @@ fn main() {
         .map(PathBuf::from)
         .unwrap_or_else(|_| Path::new(&manifest_dir).join("../userland-tipos"));
     let shell_data = pick_file(
-        &tipos_root.join("build/tipsh.elf"),
-        &os_root.join("userland/build/shell.elf"),
+        &[
+            &tipos_root.join("build/tipsh.elf"),
+            &os_root.join("userland/build/shell.elf"),
+        ],
         &out_dir,
         "build/tipsh.elf",
     );
     let fvwm_config = pick_file(
-        &tipos_root.join("fvwm-config.txt"),
-        &os_root.join("userland/fvwm-config.txt"),
+        &[
+            &tipos_root.join("fvwm-config.txt"),
+            &os_root.join("userland/fvwm-config.txt"),
+        ],
         &out_dir,
         "fvwm-config.txt",
     );
+    // Script de boot /etc/init (lido e executado pelo tipsh). Vive só no
+    // overlay; sem ele o stub fica vazio e o tipsh cai no prompt.
+    let init_script = pick_file(&[&tipos_root.join("etc-init")], &out_dir, "etc-init");
+    // sigtest: teste da entrega de sinais do kernel (SIGTRAP/SIGSEGV).
+    let sigtest = pick_file(&[&tipos_root.join("build/sigtest.elf")], &out_dir, "build/sigtest.elf");
+    // futextest: teste da fila de espera do futex + timeout.
+    let futextest =
+        pick_file(&[&tipos_root.join("build/futextest.elf")], &out_dir, "build/futextest.elf");
     println!("cargo:rustc-env=TIPOS_SHELL_DATA={}", shell_data.display());
     println!("cargo:rustc-env=TIPOS_FVWM_CONFIG={}", fvwm_config.display());
+    println!("cargo:rustc-env=TIPOS_INIT={}", init_script.display());
+    println!("cargo:rustc-env=TIPOS_SIGTEST={}", sigtest.display());
+    println!("cargo:rustc-env=TIPOS_FUTEXTEST={}", futextest.display());
     println!("cargo:rerun-if-env-changed=TIPOS_USERLAND");
-    for p in [&shell_data, &fvwm_config] {
+    for p in [&shell_data, &fvwm_config, &init_script, &sigtest, &futextest] {
         println!("cargo:rerun-if-changed={}", p.display());
     }
 }
@@ -165,8 +180,8 @@ fn main() {
 /// Escolhe o primeiro arquivo que existe (overlay do TipOS → userland do
 /// OvsbOs). Se nenhum existir, cria um stub vazio para o `include_bytes!`
 /// do initramfs não explodir no build, kyun~
-fn pick_file(primary: &Path, fallback: &Path, out_dir: &str, name: &str) -> PathBuf {
-    for p in [primary, fallback] {
+fn pick_file(candidates: &[&Path], out_dir: &str, name: &str) -> PathBuf {
+    for p in candidates {
         if p.is_file() {
             return p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
         }

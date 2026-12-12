@@ -14,14 +14,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Zig 0.16.0
+      - name: Rust (kernel OvsbK)
         run: |
-          curl -fsSL -o /tmp/zig.tar.xz https://ziglang.org/download/0.16.0/zig-x86_64-linux-0.16.0.tar.xz
-          sudo tar -xf /tmp/zig.tar.xz -C /usr/local
-          echo "/usr/local/zig-x86_64-linux-0.16.0" >> "$GITHUB_PATH"
-
-      - name: Confirma zig
-        run: zig version
+          rustup target add x86_64-unknown-none
 
       - name: Dependencias (nasm, grub, qemu, mtools)
         run: sudo apt-get update && sudo apt-get install -y nasm grub-pc-bin grub-common mtools dosfstools qemu-system-x86 xorriso
@@ -31,18 +26,17 @@ jobs:
           make all
           make disk.img
 
-      - name: Checa kernel.elf, ISO e disco
+      - name: Checa ISO e disco
         run: |
-          test -f OvsbMk/build/kernel.elf && echo "kernel.elf OK"
           test -f TipOS.iso && echo "TipOS.iso OK"
           test -f disk.img && echo "disk.img OK"
 
       - name: Boot test headless (log em /tmp/tipos-boot.log)
         run: |
           timeout 90s qemu-system-x86_64 -boot order=d -cdrom TipOS.iso \
-            -m 512M -no-reboot -serial file:/tmp/tipos-boot.log -display none || true
+            -m 1024M -no-reboot -serial file:/tmp/tipos-boot.log -display none || true
           test -s /tmp/tipos-boot.log && echo "log serial gerado ($(wc -c < /tmp/tipos-boot.log) bytes)"
-          grep -q "OvsbMkM] Iniciando" /tmp/tipos-boot.log && echo "BOOT OK: kernel iniciou <3"
+          grep -q "kernel Rust OvsbK" /tmp/tipos-boot.log && echo "BOOT OK: kernel Rust iniciou <3"
 
       - name: Upload artefatos (TipOS.iso + disk.img)
         uses: actions/upload-artifact@v4

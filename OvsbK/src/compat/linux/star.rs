@@ -67,6 +67,28 @@ pub static mut linux_execve_rip: usize = 0;
 #[no_mangle]
 pub static mut linux_execve_rsp: usize = 0;
 
+/// sigreturn (Linux): o stub do `sysret` usa este RIP/RSP/RFLAGS no lugar
+/// do contexto salvo na entrada do `syscall` (mesma ideia do execve). O
+/// dispatcher ja restaurou os GPRs em `linux_frame`.
+#[no_mangle]
+pub static mut linux_sigreturn_pending: u64 = 0;
+#[no_mangle]
+pub static mut linux_sig_rip: usize = 0;
+#[no_mangle]
+pub static mut linux_sig_rsp: usize = 0;
+#[no_mangle]
+pub static mut linux_sig_rflags: usize = 0;
+
+/// Prepara o retorno do rt_sigreturn pelo stub (ver syscalls.rs).
+pub fn set_sigreturn_target(rip: usize, rsp: usize, rflags: usize) {
+    unsafe {
+        linux_sig_rip = rip;
+        linux_sig_rsp = rsp;
+        linux_sig_rflags = rflags;
+        linux_sigreturn_pending = 1;
+    }
+}
+
 // Stub em syscall_entry.asm (entrada da instrucao `syscall`).
 extern "C" {
     fn linux_syscall_entry();

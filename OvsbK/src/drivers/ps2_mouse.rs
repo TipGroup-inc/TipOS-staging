@@ -48,7 +48,14 @@ fn outb(port: u16, value: u8) {
 }
 
 fn wait_input_empty() -> bool {
-    let mut attempts: u32 = 100_000;
+    // Teto em tentativas (antes 100 mil): sob KVM o guest roda a
+    // velocidade real e 100 mil inb (~1 ms) podem expirar antes de
+    // o QEMU responder ao comando — o init do mouse falhava e o
+    // mouse nunca funcionava no PC, enquanto sob TCG (lento) o mesmo
+    // teto durava milissegundos a mais e passava. 1 milhao da ~10 ms
+    // de margem sob KVM sem custar nada no caminho feliz (o loop sai
+    // assim que o status muda).
+    let mut attempts: u32 = 1_000_000;
     while attempts > 0 {
         attempts -= 1;
         if inb(CMD_PORT) & STATUS_INPUT_BUSY == 0 {
@@ -59,7 +66,7 @@ fn wait_input_empty() -> bool {
 }
 
 fn wait_output() -> Option<u8> {
-    let mut attempts: u32 = 100_000;
+    let mut attempts: u32 = 1_000_000;
     while attempts > 0 {
         attempts -= 1;
         let status = inb(CMD_PORT);
@@ -134,7 +141,20 @@ fn drain_aux() {
 /// reset (ACK + self-test 0xAA) e entrou em streaming. No QEMU sem mouse
 /// PS/2 (ex.: `-display none` sem dispositivo) retorna false e o kernel
 /// segue so com a logica pura ja validada.
+/// Tenta a sequencia ate 3 vezes: sob KVM um passo pode falhar por
+/// timing (o QEMU responde depois do teto de espera) e a proxima
+/// tentativa passa — sem o retry, uma falha transitória deixava o
+/// mouse morto p/ sempre.
 pub fn mouse_init() -> bool {
+    for _ in 0..3 {
+        if mouse_init_once() {
+            return true;
+        }
+    }
+    false
+}
+
+fn mouse_init_once() -> bool {
     MOUSE.reset();
     // Liga a 2a porta do i8042 e habilita a IRQ do mouse no config byte.
     if !controller_write(0xA8) {

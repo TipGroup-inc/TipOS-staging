@@ -1,7 +1,7 @@
 @startuml
 ' moe moe kyun <3
 ' TipOS — arquitetura geral (componentes)
-' atualizado em 2026-08-12 (pós limpeza: sem rust, sem dock, sem disp no repo)
+' atualizado em 2026-12-12: kernel Rust OvsbK (o OvsbMk C/Zig é legado)
 
 title TipOS — Visão Geral dos Componentes
 
@@ -10,35 +10,40 @@ skinparam shadowing false
 skinparam defaultFontName "SansSerif"
 skinparam monochrome false
 
-package "OvsbMk — Kernel (ring 0)" as kernel #E8F0FE {
-    component "boot64.asm\n(boot, long mode, GDT, paging)" as boot
-    component "kernel.c\n(kmain)" as kmain
-    component "idt.c/asm\n(interrupções)" as idt
-    component "syscall.c\n(30 syscalls, int 0x80)" as syscall
-    component "process.c\n(PCB 64 slots, RR)" as proc
-    component "memory.c\n(bump + buddy + SLAB)" as mem
-    component "vm_map.c\n(mmap_user)" as vm
-    component "shell.c\n(MkM>, exec...)" as shell
-    component "mach_o.c\n(carregador Mach-O)" as macho
-    component "elf64.zig\n(ELF64 musl static PIE)" as elf
-    component "syscall_linux.zig\n(tradução Linux→TipOS)" as trl
-    component "fs/\n(FAT32, ext2, initramfs)" as fs
-    component "drivers/\n(ATA, PCI, USB, Virtio)" as drv
-    component "kernel/drivers/\n(keyboard.zig, mouse.zig)" as drvzig
-    component "lib/\n(gui/vesa, owt, wm)" as lib
+package "OvsbK — Kernel Rust (ring 0, no_std)" as kernel #E8F0FE {
+    component "kernel/main.rs\n(kmain, fases 1–5)" as kmain
+    component "boot/\nboot.asm, linker.ld" as boot
+    component "kernel/idt.rs\n(exceções, IRQs)" as idt
+    component "kernel/syscall.rs\n(ABI nativa int 0x80)" as syscall
+    component "kernel/process.rs\n(PCB, fork, scheduler RR)" as proc
+    component "kernel/memory.rs\n(heap free-list 1 MB)" as mem
+    component "kernel/anon.rs\n(arena 48 MB, refcount)" as anon
+    component "kernel/paging.rs\n(identidade 1 GB, 2 MB)" as paging
+    component "kernel/initramfs.rs\n(FHS embutido)" as initramfs
+    component "kernel/tmpfs.rs · pty.rs\nsocket.rs · epoll.rs" as misc
+    component "compat/linux/\nstar.rs, elf.rs, syscalls.rs" as compat
+    component "drivers/\nVESA, PS/2, PIT, PIC,\nvirtio-gpu, DRM" as drivers
 }
 
-package "src/userland — Userland (ring 3)" as ul {
-    component "libc própria\n(stdio, stdlib, string)" as libc
-    component "graphy\n(editor TUI)" as graphy
+package "userland-tipos — Overlay do TipOS" as ul {
+    component "tipsh\n(shell do TipOS)" as tipsh
+    component "/etc/init\n(script de boot)" as init
+    component "fvwm-config\n(paleta NsCDE pastel)" as fvwmcfg
 }
 
-package "Repos irmãos" as irmaos {
-    component "../disp\n(disp-wm, compositor)" as disp
-    component "../term\n(terminal)" as term
+package "Initramfs / FHS do TipOS" as rootfs {
+    component "/bin\n(tipsh, Xfbdev, fvwm, st...)" as bin
+    component "/share\n(fontes, X11/xkb, fvwm)" as share
+    component "/home/user\n(.fvwm/config)" as home
+    component "/etc\n(init, passwd, fonts)" as etc
 }
 
-component "QEMU\n(TipOS.iso + disk.img FAT32)" as qemu
+package "OvsbOs (repo irmão)" as ovsbos {
+    component "userland/build\n(ELFs, fontes, xkb)" as obin
+    component "kernel/\n(origem do OvsbK)" as okernel
+}
+
+component "QEMU\n(TipOS.iso + disk.img)" as qemu
 
 qemu --> boot : "GRUB2 (Multiboot2)"
 boot --> kmain
@@ -46,21 +51,21 @@ kmain --> idt
 kmain --> syscall
 kmain --> proc
 kmain --> mem
-kmain --> vm
-kmain --> shell
-kmain --> fs
-kmain --> drv
-kmain --> drvzig
-kmain --> lib
-shell --> macho : "exec .macho"
-shell --> elf : "exec ELF64"
-elf --> trl
-proc --> switch.asm : "contexto + FS.base"
+kmain --> anon
+kmain --> paging
+kmain --> initramfs
+kmain --> drivers
+syscall --> compat : "ELF Linux (musl)"
+syscall --> misc
+compat --> proc : "fork/execve/waitpid"
+proc --> anon : "brk / mmap (bitset)"
 
-libc --> syscall : "int 0x80 (XNU)"
-graphy --> libc
-disp --> syscall : "syscalls 202/203 (fb)"
-term --> libc
+tipsh --> init : "lê e executa"
+tipsh --> bin
+init --> bin : "xstart → X, fvwm, st"
+fvwmcfg --> home
 
-fs --> disk.img : "FAT32"
+ovsbos --> initramfs : "OVSB_OS_ROOT"
+rootfs --> initramfs : "embutido no kernel.elf"
+
 @enduml

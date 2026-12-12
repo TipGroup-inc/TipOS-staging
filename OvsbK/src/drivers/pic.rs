@@ -96,6 +96,9 @@ pub fn irq_dispatch(vector: usize) {
     match vector {
         IRQ0_VECTOR => {
             IRQ_TICKS.fetch_add(1, Ordering::Relaxed);
+            // Acorda futexes com deadline vencido (try_lock: se a IRQ
+            // interrompeu alguém com o lock, tenta no próximo tick).
+            crate::futex::timer_tick();
             eoi(0);
         }
         IRQ1_VECTOR => {

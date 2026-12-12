@@ -1,7 +1,7 @@
 @startuml
 ' moe moe kyun <3
 ' TipOS — exec de binário ELF64 (musl static PIE, Linux compat)
-' shell "exec HELLO" → elf64.zig → child PML4 → ring 3
+' tipsh "xstart" → spawn_elf → ring 3
 
 title Exec de ELF64 (Linux x86-64 compat)
 
@@ -9,26 +9,22 @@ skinparam shadowing false
 skinparam defaultFontName "SansSerif"
 skinparam sequenceMessageAlign center
 
-participant "shell.c\n(cmd_exec)" as sh
-participant "fat32.c" as fs
-participant "mach_o.c" as macho
-participant "elf64.zig" as elf
-participant "memory.c\n(clone_identity_tables)" as mem
-participant "process.c" as proc
+participant "tipsh\n(run_command)" as sh
+participant "initramfs\n(FHS)" as fs
+participant "compat/linux/elf.rs" as elf
+participant "process.rs\n(PCB, stacks)" as proc
+participant "anon.rs\n(arena + refcount)" as anon
 
-sh -> sh : exec <arquivo>
-sh -> fs : lê arquivo do FAT32\n(magic 0x7F 'ELF'?)
-alt é Mach-O
-    sh -> macho : carrega Mach-O 64-bit\n(0x2000000)
-else é ELF64
-    sh -> elf : elf64_load_into_pml4()
-    activate elf
-    elf -> elf : valida headers, PT_LOAD\n2MB hugepages (PML4 child)
-    elf -> mem : child PML4\n(U/S bits controlados)
-    elf -> proc : setup_linux_user_stack()\nargc/argv/envp/auxv\n(AT_RANDOM, AT_PHDR...)
-    proc -> proc : spawn processo (PCB)\nFS.base p/ TLS
-    elf --> sh : executa ring 3
-    deactivate elf
-end
-sh -> sh : "Hello from musl ELF!"\n(se for o HELLO demo <3)
+sh -> fs : open/read /bin/Xfbdev
+sh -> proc : fork()
+proc -> proc : PCB novo (heap)\nstack de user/kernel\nem slots livres
+sh -> elf : execve(path, argv, envp)
+elf -> fs : lê o ELF
+elf -> elf : valida headers, PT_LOAD\n(espaço compartilhado)
+elf -> anon : solta blocos antigos\n(mem_release_all)
+elf -> proc : build_stack\nargc/argv/envp/auxv
+elf -> proc : create_user_process_at\n(entry, rsp)
+proc -> anon : bitset herda do pai\n(retain_bits no fork)
+elf --> sh : iretq → ring 3
+sh --> sh : waitpid(sessão)\n"desktop no ar"
 @enduml

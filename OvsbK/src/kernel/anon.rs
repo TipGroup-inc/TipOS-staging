@@ -2,16 +2,15 @@
 //
 // O heap do kernel tem so 1 MB (linker.ld) e nao serve para buffers
 // de userland. Esta arena e uma regiao de RAM identity-mapped
-// (0x05000000, 48 MB) com um bump allocator + tabela de blocos livres
+// (0x04400000, 36 MB) com um bump allocator + tabela de blocos livres
 // (256 entradas, sem coalescencia — suficiente para mmap anonimo,
 // memfd e stacks de kernel/user sao arenas separadas em process.rs).
 //
-// 48 MB (era 32 MB): o desktop precisa de ~38 MB — 7 processos x 4 MB
-// de brk (o do_brk reserva o teto inteiro de uma vez) + pixmap do
-// wallpaper (mmap de 4 MB no heap do X) + mmaps de fontes. Com 32 MB
-// o proximo cliente X apos o wallpaper morria com BadAlloc. A arena
-// vai ate 0x08000000 (o kernel comeca ai); as stacks de kernel foram
-// p/ 0x0E000000 p/ abrir espaco (ver process.rs).
+// 36 MB (2026-12-12, depois do refcount e do mmap zero-copy): o desktop
+// usa ~20 MB. Antes era 48 MB (7 processos x 4 MB de brk reservados de
+// uma vez + pixmap do wallpaper). A arena vai de 0x04400000 (logo após
+// os 4 MB de stacks de usuário) até 0x06800000, onde começa o kernel
+// (linker.ld) — encolher aqui é o que permite baixar a base do kernel.
 //
 // Tudo aqui e VA==PA e ja esta mapeado pelas paginas de 2 MB do
 // bootstrap (0..1 GB, RW, user). Nenhuma syscall daqui toca em
@@ -24,14 +23,19 @@
 
 use spin::Mutex;
 
-pub const ARENA_BASE: usize = 0x0500_0000;
-pub const ARENA_SIZE: usize = 48 * 1024 * 1024;
+pub const ARENA_BASE: usize = 0x0440_0000;
+pub const ARENA_SIZE: usize = 36 * 1024 * 1024;
 // 256 entradas (era 64): o scan de fontes do fontconfig/pango faz
 // dezenas de mmaps simultaneos; com 64 a tabela lotava cedo e todo
 // alloc posterior virava bump sem registro (vazamento de 1 entrada
 // por alloc — ~27 MB sem reuso no crash do X, 2026-12-04). 256
 // entradas cabem no .bss e dao folga p/ o churn de fontes/threads.
-const MAX_BLOCKS: usize = 256;
+// 2048 entradas (era 256): o desktop inteiro (X + fvwm + módulos + st)
+// mantém ~256 mapeamentos VIVOS ao mesmo tempo e a tabela enchia no boot
+// (medido 2026-12-12: entries=256/256 e a arena indo até o fim do bump em
+// 48 MB). Com a tabela cheia, todo alloc novo vira bump sem registro e o
+// munmap dele não libera nada. 2048 × 32 B = 64 KB de .bss, barato.
+pub const MAX_BLOCKS: usize = 2048;
 const PAGE: usize = 4096;
 
 #[derive(Clone, Copy)]
@@ -39,6 +43,9 @@ struct Block {
     addr: usize,
     size: usize,
     used: bool,
+    /// Quantos donos usam o bloco. O brk e herdado no fork: pai e filho
+    /// apontam pro MESMO bloco, e so libera quando o ultimo sair.
+    refs: u16,
 }
 
 struct Inner {
@@ -52,6 +59,7 @@ static INNER: Mutex<Inner> = Mutex::new(Inner {
         addr: 0,
         size: 0,
         used: false,
+        refs: 0,
     }; MAX_BLOCKS],
 });
 
@@ -60,12 +68,12 @@ fn align_up(v: usize, a: usize) -> usize {
 }
 
 /// Guarda de depuracao (crash xstart 2026-12-04): se um `write_bytes`
-/// de zeramento alcancar a arena de stacks de kernel (0x0E000000..),
+/// de zeramento alcancar a arena de stacks de kernel (0x0A000000..),
 /// o frame de retorno da syscall de algum processo e destruido e o
 /// `iretq` pula p/ 0. Imprime o site e para — nao e para acontecer.
 fn zero_overlap_guard(site: &str, addr: usize, size: usize) {
-    const KSTACK_ARENA: usize = 0x0E00_0000;
-    const KSTACK_END: usize = 0x0E08_0000;
+    const KSTACK_ARENA: usize = crate::process::KERNEL_STACK_ARENA;
+    const KSTACK_END: usize = KSTACK_ARENA + crate::process::KERNEL_STACK_ARENA_USED;
     // Overflow no `addr + size` tambem e tratado como overlap (um
     // tamanho gigante vindo do userland zeraria a RAM inteira).
     let end = match addr.checked_add(size) {
@@ -90,9 +98,20 @@ fn zero_overlap_guard(site: &str, addr: usize, size: usize) {
     }
 }
 
-/// Aloca `size` bytes (arredondado para pagina) na arena.
+/// Aloca `size` bytes (arredondado para pagina) na arena, ZERADO.
 /// Retorna 0 em falha (sem memoria ou sem entrada na tabela).
 pub fn alloc(size: usize) -> usize {
+    alloc_inner(size, true)
+}
+
+/// Igual a `alloc`, mas sem zerar: para quem zera o que usa por conta
+/// própria (o brk zera só a faixa que o processo expõe). Reduz o custo
+/// de zerar 4 MB inteiros a cada processo, kyun~
+pub fn alloc_uninit(size: usize) -> usize {
+    alloc_inner(size, false)
+}
+
+fn alloc_inner(size: usize, zero: bool) -> usize {
     if size == 0 {
         return 0;
     }
@@ -102,13 +121,16 @@ pub fn alloc(size: usize) -> usize {
     for b in inner.blocks.iter_mut() {
         if !b.used && b.size >= size && b.addr != 0 {
             b.used = true;
+            b.refs = 1;
             // O Linux garante mmap anonimo ZERADO; sem isso, structs
             // alocadas via mmap/brk chegam com lixo e o X (e o musl)
             // batem em asserts que compilam para `hlt` (bug 2026-12-04:
             // EXC vec=13 rip=0x6a80c8 no Xfbdev).
-            unsafe {
-                zero_overlap_guard("anon-reuso", b.addr, size);
-                core::ptr::write_bytes(b.addr as *mut u8, 0, size);
+            if zero {
+                unsafe {
+                    zero_overlap_guard("anon-reuso", b.addr, size);
+                    core::ptr::write_bytes(b.addr as *mut u8, 0, size);
+                }
             }
             return b.addr;
         }
@@ -124,15 +146,18 @@ pub fn alloc(size: usize) -> usize {
     inner.bump += size;
     // A arena e BSS (zerada no boot), mas zera de qualquer forma por
     // seguranca (o bump pode avancar sobre area ja usada e liberada).
-    unsafe {
-        zero_overlap_guard("anon-bump", addr, size);
-        core::ptr::write_bytes(addr as *mut u8, 0, size);
+    if zero {
+        unsafe {
+            zero_overlap_guard("anon-bump", addr, size);
+            core::ptr::write_bytes(addr as *mut u8, 0, size);
+        }
     }
     for b in inner.blocks.iter_mut() {
         if b.addr == 0 && !b.used {
             b.addr = addr;
             b.size = size;
             b.used = true;
+            b.refs = 1;
             return addr;
         }
     }
@@ -141,17 +166,96 @@ pub fn alloc(size: usize) -> usize {
     addr
 }
 
-/// Libera um bloco alocado por `alloc` (marca como livre para reuso).
-/// Retorna false se o endereco nao for um bloco conhecido.
-pub fn free(addr: usize) -> bool {
+/// Índice do bloco que começa em `addr` (mesmo livre: as entradas nunca
+/// saem da tabela). Usado pelo bitset de donos no PCB.
+pub fn index_of(addr: usize) -> Option<usize> {
+    let inner = INNER.lock();
+    inner.blocks.iter().position(|b| b.addr == addr && b.addr != 0)
+}
+
+/// Para cada bit ligado em `bits`, marca mais um dono do bloco
+/// correspondente (fork: o filho herda os mapeamentos do pai). Um lock
+/// só para a tabela inteira, kyun~
+pub fn retain_bits(bits: &[u64]) -> usize {
+    let mut inner = INNER.lock();
+    let mut n = 0;
+    for (i, b) in inner.blocks.iter_mut().enumerate() {
+        let word = i / 64;
+        if word < bits.len() && bits[word] & (1u64 << (i % 64)) != 0 && b.used {
+            b.refs = b.refs.saturating_add(1);
+            n += 1;
+        }
+    }
+    n
+}
+
+/// O inverso de `retain_bits`: solta um dono de cada bloco marcado
+/// (exit/execve). Só volta a ser livre quando o último dono sai.
+pub fn free_bits(bits: &[u64]) -> usize {
+    let mut inner = INNER.lock();
+    let mut n = 0;
+    for (i, b) in inner.blocks.iter_mut().enumerate() {
+        let word = i / 64;
+        if word < bits.len() && bits[word] & (1u64 << (i % 64)) != 0 && b.used {
+            b.refs = b.refs.saturating_sub(1);
+            if b.refs == 0 {
+                b.used = false;
+            }
+            n += 1;
+        }
+    }
+    n
+}
+
+/// Marca mais um dono do bloco (fork herda o brk do pai). Sem isso o
+/// exit de um dos dois liberaria a memoria do outro, baka~ >_<
+pub fn retain(addr: usize) -> bool {
+    if addr == 0 {
+        return false;
+    }
     let mut inner = INNER.lock();
     for b in inner.blocks.iter_mut() {
         if b.used && b.addr == addr {
-            b.used = false;
+            b.refs = b.refs.saturating_add(1);
             return true;
         }
     }
     false
+}
+
+/// Libera um dono de um bloco alocado por `alloc`. O bloco só volta a
+/// ser livre quando o último dono sai (refcount). Retorna false se o
+/// endereço não for um bloco conhecido.
+pub fn free(addr: usize) -> bool {
+    if addr == 0 {
+        return false;
+    }
+    let mut inner = INNER.lock();
+    for b in inner.blocks.iter_mut() {
+        if b.used && b.addr == addr {
+            b.refs = b.refs.saturating_sub(1);
+            if b.refs == 0 {
+                b.used = false;
+            }
+            return true;
+        }
+    }
+    false
+}
+
+/// Estatísticas da arena: (bump usado, bytes em blocos usados,
+/// entradas de tabela usadas). Para diagnóstico de ENOMEM.
+pub fn stats() -> (usize, usize, usize) {
+    let inner = INNER.lock();
+    let mut used_bytes = 0;
+    let mut entries = 0;
+    for b in inner.blocks.iter() {
+        if b.used {
+            used_bytes += b.size;
+            entries += 1;
+        }
+    }
+    (inner.bump - ARENA_BASE, used_bytes, entries)
 }
 
 // --- memfd: pools de memoria compartilhada (zero-copy, Reboot §2.7) ---
