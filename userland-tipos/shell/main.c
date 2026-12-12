@@ -37,6 +37,7 @@
 #define SYS_FORK 21
 #define SYS_EXECVE 22
 #define SYS_GETPID 23
+#define SYS_MEMINFO 31
 #define FB_FLUSH 0x4601
 #define FB_INFO 0x4600
 #define PROT_READ 1
@@ -169,6 +170,14 @@ static size_t strlen_(const char *s) {
     return n;
 }
 static void print(const char *s) { sys_write(1, s, strlen_(s)); }
+// Imprime um inteiro sem sinal em decimal (sem libc).
+static void print_num(unsigned long v) {
+    char b[24];
+    int i = (int)sizeof(b);
+    if (v == 0) b[--i] = '0';
+    while (v) { b[--i] = (char)('0' + v % 10); v /= 10; }
+    sys_write(1, b + i, sizeof(b) - i);
+}
 static int streq(const char *a, const char *b) {
     size_t i = 0;
     while (a[i] && b[i]) { if (a[i] != b[i]) return 0; i++; }
@@ -295,7 +304,8 @@ static void fb_clear(void) {
 
 static void run_command(char *line) {
     if (streq(line, "help")) {
-        print("commands: help, version, fbtest, mouse, hello, linux, x11, xfbdev, openbox, gb, drmtest, egltest, fork, busybox, exit\n");
+        print("commands: help, version, fbtest, mem, mouse, hello, linux, x11, xfbdev, openbox, gb, drmtest, egltest, fork, busybox, exit\n");
+        print("  mem — uso da arena anonima do kernel (brk/mmap)\n");
         print("  gb [rom] — emulador Game Boy (padrao: /share/roms/dmg-acid2.gb)\n");
         print("  busybox [applet args...] — roda o BusyBox (ex.: busybox sh, busybox ls /bin)\n");
         fb_print("commands: help, version, fbtest, mouse, hello, linux, x11, fork, busybox, exit\n");
@@ -306,6 +316,23 @@ static void run_command(char *line) {
         fb_clear();
         fb_print("tipsh - framebuffer OK ~\n");
         print("fbtest OK\n");
+    } else if (streq(line, "mem")) {
+        // Estado da arena anônima do kernel (brk/mmap): bump usado,
+        // bytes em blocos vivos e entradas da tabela. Serve pra ver se
+        // algo vazou (bump crescendo sem utilização correspondente).
+        unsigned long info[3] = { 0, 0, 0 };
+        long r = syscall3(SYS_MEMINFO, (long)info, 0, 0);
+        if (r != 0) {
+            print("meminfo falhou\n");
+        } else {
+            print("arena anonima: bump=");
+            print_num(info[0]);
+            print(" vivos=");
+            print_num(info[1]);
+            print(" blocos=");
+            print_num(info[2]);
+            print(" (de 2048)\n");
+        }
     } else if (streq(line, "mouse")) {
         print("mouse: use o servidor X (x11) para ver o cursor; o kernel ja o move\n");
         fb_print("mouse: use o servidor X (x11)\n");
@@ -745,12 +772,100 @@ static void run_command(char *line) {
         fb_print("bye\n");
         fb_flush_if_dirty();
         sys_exit(0);
+    } else if (starts_with_word(line, "echo")) {
+        // eco simples, usado pelo /etc/init (o script de boot).
+        const char *msg = line + 4;
+        while (*msg == ' ') msg++;
+        print(msg);
+        print("\n");
+        fb_print(msg);
+        fb_print("\n");
     } else if (line[0] == 0) {
     } else {
         print("unknown command (try help)\n");
         fb_print("unknown command (try help)\n");
     }
     fb_flush_if_dirty();
+}
+
+/* --- /etc/init: script de boot (2026-12-12) ---
+   O kernel Rust so spawna o /bin/tipsh; quem orquestra a inicializacao
+   e este script, igual ao desenho antigo do TipOS (shell_init lia o
+   boot.conf). Formato simples, uma linha por comando:
+
+     # comentario
+     @delay N        espera aproximada de N ms (cedendo a CPU)
+     cmd arg ... &   roda em background (fork + run_command)
+     cmd arg ...     roda sincrono (run_command)
+
+   Sem /etc/init o shell so fica no prompt. Assim da pra mudar a
+   sequencia de boot (ou tirar o desktop) sem recompilar nada, hihi~ */
+static void run_init(void) {
+    char buf[1024];
+    long fd = sys_open("/etc/init");
+    if (fd < 0) {
+        print("sem /etc/init ~ seguindo pro prompt, baka~ >_<\n");
+        return;
+    }
+    long n = 0;
+    long r;
+    while (n < (long)sizeof(buf) - 1 &&
+           (r = sys_read(fd, buf + n, sizeof(buf) - 1 - n)) > 0) {
+        n += r;
+    }
+    sys_close(fd);
+    buf[n] = 0;
+
+    long i = 0;
+    while (i < n) {
+        char line[128];
+        int len = 0;
+        while (i < n && buf[i] != '\n' && len < (int)sizeof(line) - 1) {
+            line[len++] = buf[i++];
+        }
+        while (i < n && buf[i] != '\n') i++; // descarta o resto de linha longa
+        if (i < n) i++;                     // pula o '\n'
+        line[len] = 0;
+
+        // trim (espacos, tabs e \r)
+        int s = 0;
+        while (line[s] == ' ' || line[s] == '\t') s++;
+        int e = len;
+        while (e > s && (line[e - 1] == ' ' || line[e - 1] == '\t' ||
+                         line[e - 1] == '\r')) {
+            e--;
+        }
+        line[e] = 0;
+        if (line[s] == 0 || line[s] == '#') continue;
+
+        if (starts_with_word(line + s, "@delay")) {
+            char *p = line + s + 6;
+            while (*p == ' ') p++;
+            long ms = 0;
+            while (*p >= '0' && *p <= '9') ms = ms * 10 + (*p++ - '0');
+            sleep_yield(ms);
+            continue;
+        }
+
+        int bg = (e > s && line[e - 1] == '&');
+        if (bg) {
+            line[--e] = 0;
+            while (e > s && (line[e - 1] == ' ' || line[e - 1] == '\t')) {
+                line[--e] = 0;
+            }
+        }
+        if (line[s] == 0) continue;
+
+        if (bg) {
+            long pid = sys_fork();
+            if (pid == 0) {
+                run_command(line + s);
+                sys_exit(0);
+            }
+        } else {
+            run_command(line + s);
+        }
+    }
 }
 
 __attribute__((used)) void _start(void) {
@@ -775,18 +890,11 @@ __attribute__((used)) void _start(void) {
     print("tipsh ~ TipOS shell (kernel Rust OvsbK) <3\n");
     fb_print("tipsh ~ TipOS shell (kernel Rust OvsbK) <3\n");
     fb_flush_if_dirty();
-    // Boot direto p/ o desktop (pedido do Mateus, 2026-12-05): o
-    // sistema nao para mais no shell sobre o padrao de teste — o
-    // xstart sobe X + fvwm + st sozinho e o shell continua no loop
-    // depois (o teclado volta p/ ele se o X morrer e liberar o grab).
-    // Boot direto p/ o desktop (pedido do Mateus, 2026-12-05): o
-    // sistema nao para mais no shell sobre o padrao de teste — o
-    // xstart sobe X + fvwm + st sozinho e o shell continua no loop
-    // depois (o teclado volta p/ ele se o X morrer e liberar o grab).
-    {
-        char cmd[] = "xstart";
-        run_command(cmd);
-    }
+    // Boot da userland pelo /etc/init (2026-12-12): a sequencia nao
+    // fica mais cravada no shell (era um xstart fixo). O script decide
+    // o que subir e em que ordem; o shell continua no loop depois (o
+    // teclado volta p/ ele se o X morrer e liberar o grab).
+    run_init();
     while (1) {
         // Estacionamento VT (ver g_fb_suspended): com o desktop no ar
         // o shell nao imprime prompt nem ecoa nada no fb. Bloqueia no

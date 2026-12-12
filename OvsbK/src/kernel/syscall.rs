@@ -36,6 +36,10 @@ pub const SYS_DUP: usize = 27;
 pub const SYS_DUP2: usize = 28;
 pub const SYS_PIPE: usize = 29;
 pub const SYS_LSEEK: usize = 30;
+/// meminfo(out [usize; 3]): estado da arena anônima em out =
+/// [bump usado, bytes em blocos usados, entradas usadas]. O tipsh
+/// mostra com o comando `mem` (gerenciamento de memória, kyun~).
+pub const SYS_MEMINFO: usize = 31;
 
 pub const SYS_EXIT: usize = 1;
 pub const SYS_WRITE: usize = 2;
@@ -77,6 +81,39 @@ pub struct Frame {
     pub rcx: usize,
     pub rax: usize,
     pub vector: usize,
+}
+
+/// meminfo(ptr): escreve [bump, used, entries] da arena no buffer do
+/// user (3 usize). Só leitura da arena, nenhum efeito colateral.
+fn do_meminfo(arg: usize) -> usize {
+    if arg == 0 || !crate::syscall::user_range_ok(arg, 3 * core::mem::size_of::<usize>()) {
+        return errno(-14); // EFAULT
+    }
+    let (bump, used, entries) = crate::anon::stats();
+    unsafe {
+        let out = arg as *mut usize;
+        out.write(bump);
+        out.add(1).write(used);
+        out.add(2).write(entries);
+    }
+    0
+}
+
+/// ENOMEM da arena anônima, com o estado dela no serial: sem isso o
+/// "no memory" do userland não diz se a arena encheu por uso real,
+/// por tabela de blocos cheia ou por vazamento, kyun~ <3
+fn anon_enomem() -> usize {
+    let (bump, used, entries) = crate::anon::stats();
+    serial_write_str("[anon] ENOMEM bump=");
+    serial_write_num(bump);
+    serial_write_str(" used=");
+    serial_write_num(used);
+    serial_write_str(" entries=");
+    serial_write_num(entries);
+    serial_write_str(" pid=");
+    serial_write_num(process::current_pid());
+    serial_write_str("\n");
+    errno(-12)
 }
 
 fn errno(e: isize) -> usize {
@@ -702,10 +739,13 @@ pub(crate) fn do_open(path_addr: usize) -> usize {
     errno(-2) // ENOENT
 }
 
+/// PROT_WRITE do mmap(2) (PROT_READ=1, PROT_WRITE=2, PROT_EXEC=4).
+const PROT_WRITE: usize = 2;
+
 pub(crate) fn do_mmap(
     _addr: usize,
     len: usize,
-    _prot: usize,
+    prot: usize,
     flags: usize,
     fd: usize,
     off: usize,
@@ -717,12 +757,13 @@ pub(crate) fn do_mmap(
         }
         let base = crate::anon::alloc(len);
         if base == 0 {
-            return errno(-12); // ENOMEM — NUNCA devolver 0 como
+            return anon_enomem(); // ENOMEM — NUNCA devolver 0 como
             // "sucesso": o musl trataria 0 como mapeamento valido e
             // usaria o endereco 0 (fisico 0 / dado do kernel) como
             // memoria do processo (bug real 2026-12-04: arena exausta
             // -> mmap 0x8b000 do X devolveu 0 -> enframe/hlt).
         }
+        unsafe { process::mem_track(process::current_pcb_pub(), base) };
         return base;
     }
     match unsafe { process::fd_get(fd) } {
@@ -756,6 +797,17 @@ pub(crate) fn do_mmap(
                 return errno(-9);
             }
             let data = crate::initramfs::FILES[idx].data;
+            // Leitura pura (sem PROT_WRITE): devolve o proprio endereco
+            // do initramfs, que ja esta em RAM identity-mapped. Antes
+            // todo mmap de fonte/config copiava o arquivo inteiro pra
+            // arena e ocupava uma entrada da tabela: o X mapeando
+            // dezenas de fontes enchia as 256 entradas e estourava a
+            // arena de 48 MB (medido 2026-12-12: bump=48 MB, 256/256
+            // entradas no boot do desktop). Zero-copy resolve os dois,
+            // kyun~ <3
+            if prot & PROT_WRITE == 0 && off < data.len() {
+                return data.as_ptr() as usize + off;
+            }
             // off alem do EOF: mapeamento zerado de `len` bytes (o
             // Linux permite; acessar alem do EOF daria SIGBUS — aqui
             // devolve zeros). Antes retornava 0 ("sucesso" no
@@ -768,13 +820,14 @@ pub(crate) fn do_mmap(
             };
             let base = crate::anon::alloc(len);
             if base == 0 {
-                return errno(-12); // ENOMEM (nunca 0; ver acima)
+                return anon_enomem(); // ENOMEM (nunca 0; ver acima)
             }
             unsafe {
                 core::ptr::copy_nonoverlapping(data.as_ptr().add(off), base as *mut u8, n);
                 if len > n {
                     core::ptr::write_bytes((base as *mut u8).add(n), 0, len - n);
                 }
+                process::mem_track(process::current_pcb_pub(), base);
             }
             let _ = flags;
             base
@@ -785,11 +838,12 @@ pub(crate) fn do_mmap(
 
 /// munmap(addr, len): libera um bloco da arena anonima (fb/memfd: no-op).
 pub(crate) fn do_munmap(addr: usize, _len: usize) -> usize {
-    if crate::anon::free(addr) {
-        0
-    } else {
-        0 // fb, memfd e arquivos: sem liberacao (documentado)
-    }
+    // Solta o bit do PCB ANTES do free: o bloco pode ser reusado por outro
+    // processo logo depois, e o exit não pode soltar de novo (ver
+    // process::mem_untrack).
+    unsafe { process::mem_untrack(process::current_pcb_pub(), addr) };
+    let _ = crate::anon::free(addr);
+    0 // fb, memfd e arquivos: sem liberacao (documentado)
 }
 
 /// brk(addr): 0 = consulta; senao, ajusta o fim do heap do processo.
@@ -840,15 +894,32 @@ pub(crate) fn do_brk(addr: usize) -> usize {
             // (EXC vec=13, 2026-12-04, ao criar a janela do st).
             // Reservar tudo upfront impede qualquer overlap: o bump
             // allocator nunca entrega essa faixa a outro uso.
-            let base = crate::anon::alloc(BRK_MAX);
+            //
+            // alloc_uninit: a região é zerada sob demanda, só a faixa
+            // que o processo expõe (abaixo). Antes zerava os 4 MB
+            // inteiros no primeiro brk, mesmo que o malloc usasse 200 KB.
+            let base = crate::anon::alloc_uninit(BRK_MAX);
             if base == 0 {
-                return errno(-12); // ENOMEM
+                return anon_enomem(); // ENOMEM
             }
             (*pcb).brk_base = base;
             (*pcb).brk_end = base;
+            // Registra o bloco no PCB (o exit/execve devolve via bitset).
+            process::mem_track(pcb, base);
         }
         if addr < (*pcb).brk_base || addr > (*pcb).brk_base + BRK_MAX {
             return errno(-12);
+        }
+        // O Linux garante heap zerado: zera só o trecho recém-exposto
+        // [brk_end antigo, addr novo). Poupa CPU e touch dos 4 MB.
+        if addr > (*pcb).brk_end {
+            unsafe {
+                core::ptr::write_bytes(
+                    (*pcb).brk_end as *mut u8,
+                    0,
+                    addr - (*pcb).brk_end,
+                );
+            }
         }
         (*pcb).brk_end = addr;
         addr
@@ -1515,6 +1586,12 @@ pub(crate) fn do_exit(code: usize) -> usize {
                 crate::compat::linux::elf::dyn_slot_release((*pcb).dyn_base);
                 (*pcb).dyn_base = 0;
             }
+            // Devolve pra arena todos os blocos do processo (brk/mmap),
+            // respeitando o refcount herdado no fork. Antes ninguém
+            // liberava e cada processo morto deixava memória presa.
+            process::mem_release_all(pcb);
+            (*pcb).brk_base = 0;
+            (*pcb).brk_end = 0;
             (*pcb).exit_code = code;
             (*pcb).state = process::ProcState::Zombie;
         }
@@ -1604,6 +1681,7 @@ pub extern "C" fn syscall_dispatch(frame: *mut Frame) {
         SYS_DUP2 => do_dup2(f.rdi, f.rsi),
         SYS_PIPE => do_pipe(f.rdi),
         SYS_LSEEK => do_lseek(f.rdi, f.rsi, f.rdx),
+        SYS_MEMINFO => do_meminfo(f.rdi),
         _ => errno(-38), // -ENOSYS
     };
     f.rax = result;

@@ -492,6 +492,11 @@ pub fn spawn_elf(path: &str, argv: &[&[u8]]) -> usize {
         return 0;
     }
     unsafe {
+        // execve troca a imagem: solta os blocos da arena do processo
+        // antigo (no fork eles podem ser compartilhados com o pai; o
+        // refcount decide se libera de fato). Bits de blocos que já
+        // saíram (munmap) não existem mais no bitset.
+        process::mem_release_all(pcb);
         (*pcb).brk_base = (loaded.brk_base + 4095) & !4095;
         (*pcb).brk_end = (*pcb).brk_base;
         (*pcb).dyn_base = loaded.dyn_base;

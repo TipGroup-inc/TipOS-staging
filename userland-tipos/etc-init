@@ -1,0 +1,14 @@
+# /etc/init ~ script de boot do TipOS, lido e executado pelo tipsh
+# (o kernel Rust OvsbK so spawna /bin/tipsh; quem orquestra e isto).
+#
+# Formato, uma linha por comando:
+#   # comentario
+#   @delay N        espera aproximada de N ms (cedendo a CPU)
+#   cmd arg ... &   roda em background (fork)
+#   cmd arg ...     roda sincrono
+#
+# moe moe kyun <3
+
+echo /etc/init ~ acordando o desktop fofinho, kyun!
+@delay 100
+xstart

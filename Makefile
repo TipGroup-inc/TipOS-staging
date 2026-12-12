@@ -53,7 +53,7 @@ kernel: ovsb-userland userland-tipos
 # (o diretório iso/ do OvsbK já tem o grub.cfg fofinho, hihi~)
 iso: kernel
 	cp $(KERNEL_DIR)/build/kernel.elf $(KERNEL_DIR)/iso/boot/kernel.elf
-	grub-mkrescue -o $(ISO) $(KERNEL_DIR)/iso 2>/dev/null || true
+	grub-mkrescue -o $(ISO) $(KERNEL_DIR)/iso
 
 # disk.img: imagem ext2 com a FHS unificada (sem /usr) + dash estatico
 # O VFS do kernel prefere ext2; FAT32 so serve de fallback legado.

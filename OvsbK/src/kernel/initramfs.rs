@@ -92,6 +92,13 @@ pub static FILES: &[InitFile] = &[
         data: b"<fontconfig>\n  <dir>/share/fonts</dir>\n  <cachedir>/tmp/fontconfig</cachedir>\n</fontconfig>\n",
     },
     InitFile {
+        // Script de boot da userland: o tipsh lê e executa no _start
+        // (a sequência do desktop não fica mais cravada no shell).
+        // Fonte: userland-tipos/etc-init (overlay do TipOS).
+        path: "/etc/init",
+        data: include_bytes!(env!("TIPOS_INIT")),
+    },
+    InitFile {
         path: "/bin/x11",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/build/x11.elf")),
     },

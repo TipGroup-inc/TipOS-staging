@@ -183,6 +183,11 @@ pub struct PCB {
     /// Heap do processo (brk): base e fim atual.
     pub brk_base: usize,
     pub brk_end: usize,
+    /// Bitset dos blocos da arena anônima que este processo referencia
+    /// (brk/mmap): bit i = bloco i do anon. No fork o filho herda a
+    /// cópia e cada bloco ganha +1 ref; no exit/execve solta os seus.
+    /// Sem isto, a memória de processos mortos ficava presa pra sempre.
+    pub mem_blocks: [u64; crate::anon::MAX_BLOCKS / 64],
     /// Base do slot ET_DYN do processo (0 = ET_EXEC ou nativo, sem
     /// slot). Compartilhado no fork (+1 ref), liberado no exit e no
     /// execve (apos carregar a imagem nova). Ver elf.rs (slots).
@@ -237,23 +242,61 @@ pub struct PCB {
 /// (0x10000000); 64 stacks cabem em 0x0E000000-0x0E080000.)
 pub const USER_STACK_ARENA: usize = 0x0400_0000;
 pub const USER_STACK_ARENA_SIZE: usize = 0x10000;
+/// 16 MB de arena / 64 KB = 256 stacks simultâneas.
+const USER_STACK_SLOTS: usize = 0x0100_0000 / USER_STACK_ARENA_SIZE;
 pub const KERNEL_STACK_ARENA: usize = 0x0E00_0000;
 pub const KERNEL_STACK_ARENA_SIZE: usize = 0x2000;
-static mut NEXT_USER_STACK: usize = USER_STACK_ARENA;
-static mut NEXT_KERNEL_STACK: usize = KERNEL_STACK_ARENA;
+/// 512 KB de arena / 8 KB = 64 stacks simultâneas.
+const KERNEL_STACK_SLOTS: usize = 0x0008_0000 / KERNEL_STACK_ARENA_SIZE;
+
+// Slots com reuso (2026-12-12): antes era bump puro e cada processo morto
+// deixava a stack presa; com fork/exec repetidos a arena acabava sem aviso.
+static mut USER_STACK_USED: [bool; USER_STACK_SLOTS] = [false; USER_STACK_SLOTS];
+static mut KERNEL_STACK_USED: [bool; KERNEL_STACK_SLOTS] = [false; KERNEL_STACK_SLOTS];
 
 /// Aloca uma stack de usuario (64 KB) na arena. Retorna (base, topo).
 pub unsafe fn alloc_user_stack() -> (usize, usize) {
-    let base = NEXT_USER_STACK;
-    NEXT_USER_STACK += USER_STACK_ARENA_SIZE;
-    (base, base + USER_STACK_ARENA_SIZE)
+    for i in 0..USER_STACK_SLOTS {
+        if !USER_STACK_USED[i] {
+            USER_STACK_USED[i] = true;
+            let base = USER_STACK_ARENA + i * USER_STACK_ARENA_SIZE;
+            return (base, base + USER_STACK_ARENA_SIZE);
+        }
+    }
+    // Arena cheia: é bug de liberação, não falta de RAM. Para com
+    // mensagem clara em vez de corromper outra região.
+    panic!("arena de stacks de usuario cheia (free_user_stack faltando?)");
+}
+
+/// Devolve uma stack de usuario pro slot (no reap do processo).
+pub unsafe fn free_user_stack(base: usize) {
+    if base >= USER_STACK_ARENA
+        && base < USER_STACK_ARENA + USER_STACK_SLOTS * USER_STACK_ARENA_SIZE
+    {
+        let i = (base - USER_STACK_ARENA) / USER_STACK_ARENA_SIZE;
+        USER_STACK_USED[i] = false;
+    }
 }
 
 /// Aloca uma stack de kernel (8 KB) na arena. Retorna o topo.
 pub unsafe fn alloc_kernel_stack() -> usize {
-    let top = NEXT_KERNEL_STACK + KERNEL_STACK_ARENA_SIZE;
-    NEXT_KERNEL_STACK += KERNEL_STACK_ARENA_SIZE;
-    top
+    for i in 0..KERNEL_STACK_SLOTS {
+        if !KERNEL_STACK_USED[i] {
+            KERNEL_STACK_USED[i] = true;
+            return KERNEL_STACK_ARENA + (i + 1) * KERNEL_STACK_ARENA_SIZE;
+        }
+    }
+    panic!("arena de stacks de kernel cheia (free_kernel_stack faltando?)");
+}
+
+/// Devolve uma stack de kernel pro slot (no reap do processo).
+pub unsafe fn free_kernel_stack(top: usize) {
+    if top > KERNEL_STACK_ARENA
+        && top <= KERNEL_STACK_ARENA + KERNEL_STACK_SLOTS * KERNEL_STACK_ARENA_SIZE
+    {
+        let i = (top - KERNEL_STACK_ARENA) / KERNEL_STACK_ARENA_SIZE - 1;
+        KERNEL_STACK_USED[i] = false;
+    }
 }
 
 // Lista global de processos (ponteiros crus — ver nota de concorrencia).
@@ -678,26 +721,75 @@ pub unsafe fn find_pid(pid: usize) -> *mut PCB {
     core::ptr::null_mut()
 }
 
-/// Remove um processo da lista (usado em exit, Fase 3).
-/// NOTA: o PCB nao e devolvido ao heap (vazamento conhecido — o Redondo
-/// tambem nao liberava; a liberacao de PCBs ZOMBIE e debito da Fase 4).
+/// Marca no PCB que ele referencia o bloco `addr` da arena anônima
+/// (brk/mmap). O exit/execve solta tudo pelo bitset (refcount).
+pub unsafe fn mem_track(pcb: *mut PCB, addr: usize) {
+    if pcb.is_null() || addr == 0 {
+        return;
+    }
+    if let Some(i) = crate::anon::index_of(addr) {
+        (*pcb).mem_blocks[i / 64] |= 1u64 << (i % 64);
+    }
+}
+
+/// O contrário do mem_track: o munmap já soltou o bloco, então o bit
+/// não pode ficar aceso — senão o exit soltaria de novo um bloco que
+/// pode ter sido reusado por outro processo, baka~ >_<
+pub unsafe fn mem_untrack(pcb: *mut PCB, addr: usize) {
+    if pcb.is_null() || addr == 0 {
+        return;
+    }
+    if let Some(i) = crate::anon::index_of(addr) {
+        (*pcb).mem_blocks[i / 64] &= !(1u64 << (i % 64));
+    }
+}
+
+/// fork: o filho herda os mapeamentos do pai (mesmos blocos, +1 ref em
+/// cada) — o refcount impede que o exit de um libere a memória do outro.
+pub unsafe fn mem_inherit(child: *mut PCB, parent: *mut PCB) {
+    (*child).mem_blocks = (*parent).mem_blocks;
+    crate::anon::retain_bits(&(*child).mem_blocks);
+}
+
+/// exit/execve: solta todos os blocos da arena que o processo referencia.
+pub unsafe fn mem_release_all(pcb: *mut PCB) {
+    if pcb.is_null() {
+        return;
+    }
+    crate::anon::free_bits(&(*pcb).mem_blocks);
+    (*pcb).mem_blocks = [0; crate::anon::MAX_BLOCKS / 64];
+}
+
+/// Remove um processo da lista (usado no reap de ZOMBIE).
+/// Desde 2026-12-12 devolve também o PCB ao heap e as stacks de
+/// usuário/kernel pros slots livres — antes tudo vazava.
 pub unsafe fn remove_process(p: *mut PCB) {
-    if PROCESS_LIST.is_null() {
+    if PROCESS_LIST.is_null() || p.is_null() {
         return;
     }
     if PROCESS_LIST == p {
         PROCESS_LIST = (*p).next;
-        return;
-    }
-    let mut cur = PROCESS_LIST;
-    while !cur.is_null() {
-        let nxt = (*cur).next;
-        if !nxt.is_null() && nxt == p {
-            (*cur).next = (*p).next;
-            return;
+    } else {
+        let mut cur = PROCESS_LIST;
+        while !cur.is_null() {
+            if (*cur).next == p {
+                (*cur).next = (*p).next;
+                break;
+            }
+            cur = (*cur).next;
         }
-        cur = (*cur).next;
     }
+    // Limpa ponteiros de filho que apontam pro PCB prestes a ser liberado.
+    let mut q = PROCESS_LIST;
+    while !q.is_null() {
+        if (*q).children == p {
+            (*q).children = core::ptr::null_mut();
+        }
+        q = (*q).next;
+    }
+    free_user_stack((*p).user_stack_base);
+    free_kernel_stack((*p).kernel_stack_top);
+    alloc::alloc::dealloc(p as *mut u8, Layout::new::<PCB>());
 }
 
 /// Cria um processo userland (Ring 3) com uma stack de usuario dada.
@@ -823,6 +915,9 @@ pub unsafe fn fork_current(
     (*child).entered = false;
     (*child).brk_base = (*parent).brk_base;
     (*child).brk_end = (*parent).brk_end;
+    // O filho herda os blocos da arena do pai (brk/mmap): +1 ref em cada
+    // para o exit de um não liberar a memória do outro, baka~ >_<
+    mem_inherit(child, parent);
     // Slot ET_DYN: o filho compartilha a imagem do pai (+1 ref).
     // Sem isso, o exit do filho liberaria o slot do pai e o proximo
     // ET_DYN sobrescreveria o pai vivo. O execve do filho libera a
