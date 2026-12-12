@@ -19,6 +19,8 @@
   mapa dos ELFs, limiar medido, diagnóstico da "tela verde").
 - **`init-e-memoria.md`** — script `/etc/init`, arena anônima, refcount,
   stacks, comando `mem`.
+- **`low-spec-target.md`** — alvo de 10 MHz / 230 MB: escalonador MLFQ
+  (feito) e o estado do alvo de RAM.
 - **`rootfs-layout.md`** — FHS do TipOS (`/bin`, `/share`, `/home/user`,
   sem `/usr`) e o overlay `rootfs-extra`.
 - **`SYSCALL-FRAME-LAYOUT.md`** — layout do frame de retorno ao ring 3

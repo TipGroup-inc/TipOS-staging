@@ -188,6 +188,13 @@ pub struct PCB {
     /// cópia e cada bloco ganha +1 ref; no exit/execve solta os seus.
     /// Sem isto, a memória de processos mortos ficava presa pra sempre.
     pub mem_blocks: [u64; crate::anon::MAX_BLOCKS / 64],
+    /// Nível do escalonador multinível (MLFQ): 0 = mais alta, sobe
+    /// quando a tarefa esgota o quantum e desce quando cede cedo
+    /// (tarefa de I/O). Ver scheduler().
+    pub prio: u8,
+    /// ms do último switch-in (0 = nunca rodou). Serve pro quantum e
+    /// pro envelhecimento das filas.
+    pub last_run_ms: u64,
     /// Base do slot ET_DYN do processo (0 = ET_EXEC ou nativo, sem
     /// slot). Compartilhado no fork (+1 ref), liberado no exit e no
     /// execve (apos carregar a imagem nova). Ver elf.rs (slots).
@@ -655,6 +662,8 @@ pub unsafe fn create_process() -> *mut PCB {
     (*pcb).kernel_stack_top = 0;
     (*pcb).brk_base = 0;
     (*pcb).brk_end = 0;
+    (*pcb).prio = 0;
+    (*pcb).last_run_ms = 0;
     (*pcb).dyn_base = 0;
     (*pcb).fs_base = 0;
     (*pcb).cwd[0] = b'/';
@@ -1212,35 +1221,75 @@ unsafe fn restore_linux_frame(pcb: *mut PCB) {
     crate::syscall::set_linux_user_rsp((*pcb).linux_user_rsp);
 }
 
+/// MLFQ (2026-12-12): 3 filas de prioridade. 0 = mais alta.
+/// O quantum dobra a cada nível (10/20/40 ms) e quem espera demais
+/// envelhece de volta pro 0. Pensado pro alvo de 10 MHz: escolha em
+/// uma passada O(n) só, sem ordenar fila.
+pub const SCHED_LEVELS: u8 = 3;
+const SCHED_AGING_MS: u64 = 1000;
+
+fn sched_slice_ms(prio: u8) -> u64 {
+    10 << core::cmp::min(prio, SCHED_LEVELS - 1) as u32
+}
+
 pub unsafe fn scheduler() {
     let cur_pcb = current_pcb();
     if cur_pcb.is_null() {
         return;
     }
-    // Primeira passada: do próximo após o atual até o fim da lista.
+    let now = crate::drivers::pit::now_ms();
+
+    // Contabiliza o processo que está saindo:
+    // - esgotou o quantum → desce um nível (mais CPU, menos prioridade);
+    // - soltou a CPU cedo (I/O, sleep, bloqueio) → sobe um nível.
+    // last_run_ms == 0 = nunca rodou (sem conta).
+    if (*cur_pcb).last_run_ms != 0 {
+        let ran = now.wrapping_sub((*cur_pcb).last_run_ms);
+        let slice = sched_slice_ms((*cur_pcb).prio);
+        if ran >= slice {
+            if (*cur_pcb).prio + 1 < SCHED_LEVELS {
+                (*cur_pcb).prio += 1;
+            }
+        } else if ran * 4 < slice && (*cur_pcb).prio > 0 {
+            (*cur_pcb).prio -= 1;
+        }
+    }
+
+    // Escolha: menor prio (mais alta) entre os Running, mantendo o
+    // round-robin dos empatados (começa depois do atual e dá a volta).
+    // O envelhecimento entra na mesma passada: quem está parado há
+    // mais de SCHED_AGING_MS é tratado como nível 0.
     let mut next: *mut PCB = core::ptr::null_mut();
+    let mut next_prio = u8::MAX;
     let mut p = (*cur_pcb).next;
-    while !p.is_null() {
-        if (*p).pid != CURRENT_PID && (*p).state == ProcState::Running {
-            next = p;
+    let mut pass = 0;
+    loop {
+        while !p.is_null() && (pass == 0 || p != cur_pcb) {
+            if (*p).pid != CURRENT_PID && (*p).state == ProcState::Running {
+                let mut pr = (*p).prio;
+                if (*p).last_run_ms != 0
+                    && now.wrapping_sub((*p).last_run_ms) > SCHED_AGING_MS
+                {
+                    pr = 0;
+                }
+                if pr < next_prio {
+                    next_prio = pr;
+                    next = p;
+                }
+            }
+            p = (*p).next;
+        }
+        if pass == 1 {
             break;
         }
-        p = (*p).next;
-    }
-    // Segunda passada (wrap): do início da lista até o atual.
-    if next.is_null() {
-        let mut q = PROCESS_LIST;
-        while !q.is_null() && q != cur_pcb {
-            if (*q).pid != CURRENT_PID && (*q).state == ProcState::Running {
-                next = q;
-                break;
-            }
-            q = (*q).next;
-        }
+        pass = 1;
+        p = PROCESS_LIST;
     }
     if next.is_null() {
         return; // só o atual está Running; permanece em idle
     }
+    (*next).prio = next_prio; // aplica o envelhecimento
+    (*next).last_run_ms = now;
 
     // Frame da syscall Linux por processo (ver o comentario no PCB):
     // salva o frame global (do processo atual, que esta numa syscall
