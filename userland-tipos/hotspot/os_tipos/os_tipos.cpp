@@ -48,6 +48,11 @@ jint os::init_2(void) { return JNI_OK; }
 void os::init_system_properties_values() {
   // Sem launcher no TipOS: a raiz do "rootfs" é "/".
   Arguments::set_java_home("/");
+  // Define o boot class path a partir de java.home: stat("/lib/modules")
+  // e Arguments::set_boot_class_path(jimage, true). SEM isso o
+  // ClasspathStream do classLoader_init1 recebe nullptr e a VM morre
+  // com cr2=0 (o jimage abria, mas o caminho do boot não era montado).
+  os::set_boot_path('/', ':');
 }
 
 int os::active_processor_count() { return 1; }
