@@ -98,10 +98,6 @@ char* os::pd_attempt_map_memory_to_file_at(char* addr, size_t bytes, int file_de
   (void)addr; (void)bytes; (void)file_desc;
   return nullptr;
 }
-char* os::map_memory_to_file(size_t size, int fd, MemTag mem_tag) {
-  (void)size; (void)fd; (void)mem_tag;
-  return nullptr;
-}
 char* os::map_memory_to_file_aligned(size_t size, size_t alignment, int fd, MemTag mem_tag) {
   (void)alignment; (void)size; (void)fd; (void)mem_tag;
   return nullptr;
@@ -308,3 +304,39 @@ int os::ftruncate(int fd, jlong length) { return ::ftruncate(fd, static_cast<off
 DIR* os::opendir(const char* dirname) { return ::opendir(dirname); }
 int os::closedir(DIR* dirp) { return ::closedir(dirp); }
 void os::_exit(int status) { tipos_abi::exit(status); }
+
+char* os::map_memory_to_file(char* base, size_t size, int fd) {
+  (void)base; (void)size; (void)fd;
+  return nullptr;
+}
+bool os::address_is_in_vm(address addr) { (void)addr; return false; }
+int os::get_native_stack(address* stack, int size, int toSkip) {
+  (void)stack; (void)size; (void)toSkip;
+  return 0;
+}
+
+// Tabela de prioridade Java -> OS (single-core, sem prioridades reais).
+int os::java_to_os_priority[CriticalPriority + 1] = {0};
+
+// Algumas os:: são `inline static` SEM corpo no os.hpp do HotSpot (o
+// linux_x86 as define num header). Como a declaração já as torna inline,
+// uma definição normal não gera símbolo forte; aqui elas saem como alias
+// de asm com o nome mangled exato, kyun~
+extern "C" {
+__attribute__((used)) bool tipos_uses_stack_guard_pages() { return false; }
+bool tipos_zero_page_read_protected() { return true; }
+bool tipos_must_commit_stack_guard_pages() { return false; }
+__attribute__((used)) void tipos_map_stack_shadow_pages(unsigned char* sp) { (void)sp; }
+}
+asm(".globl _ZN2os21uses_stack_guard_pagesEv\n"
+    ".set _ZN2os21uses_stack_guard_pagesEv, tipos_uses_stack_guard_pages");
+// stackOverflow.cpp referencia a variante 22 (mesma função, outro ponto de
+// emissão do inline).
+asm(".globl _ZN2os22uses_stack_guard_pagesEv\n"
+    ".set _ZN2os22uses_stack_guard_pagesEv, tipos_uses_stack_guard_pages");
+asm(".globl _ZN2os24zero_page_read_protectedEv\n"
+    ".set _ZN2os24zero_page_read_protectedEv, tipos_zero_page_read_protected");
+asm(".globl _ZN2os29must_commit_stack_guard_pagesEv\n"
+    ".set _ZN2os29must_commit_stack_guard_pagesEv, tipos_must_commit_stack_guard_pages");
+asm(".globl _ZN2os22map_stack_shadow_pagesEPh\n"
+    ".set _ZN2os22map_stack_shadow_pagesEPh, tipos_map_stack_shadow_pages");

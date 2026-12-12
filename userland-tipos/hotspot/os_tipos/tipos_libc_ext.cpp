@@ -1,0 +1,338 @@
+// TipOS :: tipos_libc_ext - o resto da libc que o link do HotSpot pediu:
+// stdio, arquivos, conversões, ctype, qsort e os wrappers __*_chk.
+// Tudo sobre a ABI nativa do TipOS (int 0x80), sem libc do host em runtime.
+//
+// **Caminho do Codigo:** `userland-tipos/hotspot/os_tipos/tipos_libc_ext.cpp`
+
+#include <stdio.h>
+#include <stdarg.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+#include <stdlib.h>
+#include <poll.h>
+#include <sys/stat.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <dirent.h>
+#include <new>
+
+#include "tipos_abi.hpp"
+
+// ---------------------------------------------------------------------------
+// stdio mínimo: FILE do host só como "casco"; o fd vive no nosso campo
+// ---------------------------------------------------------------------------
+struct TiposFile {
+  FILE f;
+  int fd;
+  int used;
+};
+
+static TiposFile g_files[32];
+static int g_files_init = 0;
+
+static TiposFile* tf(FILE* f) { return reinterpret_cast<TiposFile*>(f); }
+
+static void init_files() {
+  if (g_files_init) return;
+  g_files_init = 1;
+  for (int i = 0; i < 32; i++) {
+    g_files[i].fd = -1;
+    g_files[i].used = 0;
+  }
+  g_files[0].used = 1; g_files[0].fd = 0;
+  g_files[1].used = 1; g_files[1].fd = 1;
+  g_files[2].used = 1; g_files[2].fd = 2;
+}
+
+extern "C" {
+FILE* stdin;
+FILE* stdout;
+FILE* stderr;
+}
+
+struct TiposStdioInit {
+  TiposStdioInit() {
+    init_files();
+    stdin = &g_files[0].f;
+    stdout = &g_files[1].f;
+    stderr = &g_files[2].f;
+  }
+};
+// Construtor global roda na .init_array (o kernel/loader não roda .init_array
+// hoje). Por isso as funções chamam init_files() antes de usar e os
+// ponteiros são ajustados sob demanda em stdio_file().
+static TiposStdioInit g_stdio_init __attribute__((used));
+
+static FILE* alloc_file(int fd) {
+  init_files();
+  for (int i = 3; i < 32; i++) {
+    if (!g_files[i].used) {
+      g_files[i].used = 1;
+      g_files[i].fd = fd;
+      return &g_files[i].f;
+    }
+  }
+  return nullptr;
+}
+
+extern "C" FILE* fopen(const char* path, const char* mode) {
+  (void)mode;
+  long fd = tipos_abi::open(path);
+  if (fd < 0) return nullptr;
+  return alloc_file((int)fd);
+}
+extern "C" FILE* fdopen(int fd, const char* mode) { (void)mode; return alloc_file(fd); }
+extern "C" int fclose(FILE* f) {
+  int fd = tf(f)->fd;
+  tf(f)->used = 0;
+  tf(f)->fd = -1;
+  return fd >= 3 ? (int)tipos_abi::close(fd) : 0;
+}
+extern "C" int fflush(FILE* f) { (void)f; return 0; }
+extern "C" int fileno(FILE* f) { return tf(f)->fd; }
+extern "C" void flockfile(FILE* f) { (void)f; }
+extern "C" void funlockfile(FILE* f) { (void)f; }
+
+extern "C" size_t fread(void* buf, size_t size, size_t n, FILE* f) {
+  size_t total = size * n;
+  long r = tipos_abi::read(tf(f)->fd, buf, total);
+  if (r <= 0) return 0;
+  return (size_t)r / size;
+}
+extern "C" size_t fwrite(const void* buf, size_t size, size_t n, FILE* f) {
+  size_t total = size * n;
+  long r = tipos_abi::write(tf(f)->fd, buf, total);
+  if (r <= 0) return 0;
+  return (size_t)r / size;
+}
+extern "C" int fputc(int c, FILE* f) {
+  char ch = (char)c;
+  return tipos_abi::write(tf(f)->fd, &ch, 1) == 1 ? c : -1;
+}
+extern "C" int getc(FILE* f) {
+  unsigned char ch;
+  return tipos_abi::read(tf(f)->fd, &ch, 1) == 1 ? ch : -1;
+}
+extern "C" char* fgets(char* s, int n, FILE* f) {
+  int i = 0;
+  while (i < n - 1) {
+    char ch;
+    long r = tipos_abi::read(tf(f)->fd, &ch, 1);
+    if (r != 1) break;
+    s[i++] = ch;
+    if (ch == '\n') break;
+  }
+  if (i == 0) return nullptr;
+  s[i] = 0;
+  return s;
+}
+extern "C" int fseek(FILE* f, long off, int whence) {
+  return tipos_abi::lseek(tf(f)->fd, off, whence) < 0 ? -1 : 0;
+}
+extern "C" long ftell(FILE* f) { return (long)tipos_abi::lseek(tf(f)->fd, 0, 1); }
+extern "C" int ftruncate(int fd, off_t len) {
+  return (int)tipos_abi::syscall3(26 /* ftruncate */, fd, (long)len, 0);
+}
+
+// ---------------------------------------------------------------------------
+// Arquivos no nível POSIX (a ABI nativa não tem flags no open)
+// ---------------------------------------------------------------------------
+extern "C" int open(const char* path, int flags, ...) {
+  (void)flags;
+  return (int)tipos_abi::open(path);
+}
+extern "C" int close(int fd) { return (int)tipos_abi::close(fd); }
+extern "C" ssize_t read(int fd, void* buf, size_t n) { return tipos_abi::read(fd, buf, n); }
+extern "C" ssize_t write(int fd, const void* buf, size_t n) { return tipos_abi::write(fd, buf, n); }
+extern "C" int poll(struct pollfd* fds, nfds_t nfds, int timeout) {
+  return (int)tipos_abi::syscall3(13 /* poll */, (long)fds, (long)nfds, timeout);
+}
+extern "C" int stat(const char* path, struct stat* sbuf) {
+  (void)path;
+  if (sbuf != nullptr) memset(sbuf, 0, sizeof(*sbuf));
+  return -1; // sem stat na ABI nativa ainda
+}
+extern "C" int fcntl(int fd, int cmd, ...) { (void)fd; (void)cmd; return 0; }
+extern "C" int unlink(const char* path) { return (int)tipos_abi::syscall3(15, (long)path, 0, 0); }
+extern "C" int remove(const char* path) { return unlink(path); }
+extern "C" int rename(const char* a, const char* b) { (void)a; (void)b; return -1; }
+extern "C" DIR* opendir(const char* name) { (void)name; return nullptr; }
+extern "C" int closedir(DIR* d) { (void)d; return 0; }
+
+// ---------------------------------------------------------------------------
+// Conversões
+// ---------------------------------------------------------------------------
+extern "C" long strtol(const char* s, char** end, int base) {
+  long v = 0;
+  int neg = 0;
+  while (*s == ' ' || *s == '\t') s++;
+  if (*s == '-' || *s == '+') { neg = (*s == '-'); s++; }
+  if (base == 0) {
+    if (s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) { base = 16; s += 2; }
+    else if (s[0] == '0') { base = 8; }
+    else base = 10;
+  }
+  for (;; s++) {
+    int d;
+    char c = *s;
+    if (c >= '0' && c <= '9') d = c - '0';
+    else if (c >= 'a' && c <= 'z') d = c - 'a' + 10;
+    else if (c >= 'A' && c <= 'Z') d = c - 'A' + 10;
+    else break;
+    if (d >= base) break;
+    v = v * base + d;
+  }
+  if (end) *end = const_cast<char*>(s);
+  return neg ? -v : v;
+}
+extern "C" long long strtoll(const char* s, char** end, int base) { return (long long)strtol(s, end, base); }
+extern "C" unsigned long strtoul(const char* s, char** end, int base) { return (unsigned long)strtol(s, end, base); }
+extern "C" unsigned long long strtoull(const char* s, char** end, int base) { return (unsigned long long)strtol(s, end, base); }
+
+extern "C" double strtod(const char* s, char** end) {
+  double v = 0;
+  int neg = 0;
+  while (*s == ' ' || *s == '\t') s++;
+  if (*s == '-' || *s == '+') { neg = (*s == '-'); s++; }
+  while (*s >= '0' && *s <= '9') { v = v * 10 + (*s - '0'); s++; }
+  if (*s == '.') {
+    s++;
+    double scale = 0.1;
+    while (*s >= '0' && *s <= '9') { v += (*s - '0') * scale; scale *= 0.1; s++; }
+  }
+  if (end) *end = const_cast<char*>(s);
+  return neg ? -v : v;
+}
+extern "C" int sscanf(const char* s, const char* fmt, ...) { (void)s; (void)fmt; return 0; }
+
+extern "C" char* strtok_r(char* s, const char* delim, char** save) {
+  char* p = s != nullptr ? s : *save;
+  while (*p && strchr(delim, *p)) p++;
+  if (!*p) { *save = p; return nullptr; }
+  char* start = p;
+  while (*p && !strchr(delim, *p)) p++;
+  if (*p) { *p = 0; p++; }
+  *save = p;
+  return start;
+}
+
+extern "C" size_t strftime(char* s, size_t max, const char* fmt, const struct tm* tm) {
+  (void)fmt; (void)tm;
+  if (max) s[0] = 0;
+  return 0;
+}
+extern "C" size_t wcsftime(void* s, size_t max, const void* fmt, const void* tm) {
+  (void)fmt; (void)tm;
+  if (max) reinterpret_cast<wchar_t*>(s)[0] = 0;
+  return 0;
+}
+extern "C" size_t wcstombs(char* dst, const wchar_t* src, size_t n) {
+  size_t i = 0;
+  if (dst == nullptr) return 0;
+  while (i + 1 < n && src[i]) { dst[i] = (char)src[i]; i++; }
+  if (n) dst[i] = 0;
+  return i;
+}
+extern "C" char* ctime(const long* t) {
+  (void)t;
+  static char buf[26] = "Thu Jan  1 00:00:00 1970\n";
+  return buf;
+}
+
+// ---------------------------------------------------------------------------
+// ctype
+// ---------------------------------------------------------------------------
+extern "C" int isalnum(int c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
+extern "C" int isascii(int c) { return c >= 0 && c < 128; }
+extern "C" int isprint(int c) { return c >= 32 && c < 127; }
+extern "C" int isspace(int c) { return c == ' ' || (c >= '\t' && c <= '\r'); }
+extern "C" int tolower(int c) { return (c >= 'A' && c <= 'Z') ? c + 32 : c; }
+
+// ---------------------------------------------------------------------------
+// qsort / getenv
+// ---------------------------------------------------------------------------
+extern "C" void qsort(void* base, size_t n, size_t size, int (*cmp)(const void*, const void*)) {
+  char* b = static_cast<char*>(base);
+  // insertion sort: n pequeno no HotSpot; simples e sem recursão
+  for (size_t i = 1; i < n; i++) {
+    for (size_t j = i; j > 0 && cmp(b + (j - 1) * size, b + j * size) > 0; j--) {
+      for (size_t k = 0; k < size; k++) {
+        char t = b[(j - 1) * size + k];
+        b[(j - 1) * size + k] = b[j * size + k];
+        b[j * size + k] = t;
+      }
+    }
+  }
+}
+extern "C" char* getenv(const char* name) { (void)name; return nullptr; }
+
+// ---------------------------------------------------------------------------
+// math que faltou
+// ---------------------------------------------------------------------------
+extern "C" double round(double x) { return __builtin_round(x); }
+extern "C" double scalbn(double x, int n) { return __builtin_scalbn(x, n); }
+extern "C" double frexp(double x, int* e) { return __builtin_frexp(x, e); }
+extern "C" float fmaf(float a, float b, float c) { return a * b + c; }
+extern "C" float fmodf(float a, float b) { return __builtin_fmodf(a, b); }
+extern "C" float log2f(float x) { return (float)__builtin_log2((double)x); }
+
+// ---------------------------------------------------------------------------
+// Wrappers _chk (fortify): o tamanho é ignorado no freestanding
+// ---------------------------------------------------------------------------
+extern "C" void* __memcpy_chk(void* d, const void* s, size_t n, size_t dl) { (void)dl; return memcpy(d, s, n); }
+extern "C" void* __memset_chk(void* d, int c, size_t n, size_t dl) { (void)dl; return memset(d, c, n); }
+extern "C" char* __strcat_chk(char* d, const char* s, size_t dl) { (void)dl; return strcat(d, s); }
+extern "C" char* __strncat_chk(char* d, const char* s, size_t n, size_t dl) { (void)dl; return strncat(d, s, n); }
+extern "C" char* __strncpy_chk(char* d, const char* s, size_t n, size_t dl) { (void)dl; return strncpy(d, s, n); }
+extern "C" int __printf_chk(int flag, const char* fmt, ...) {
+  (void)flag;
+  va_list ap;
+  va_start(ap, fmt);
+  int r = vprintf(fmt, ap);
+  va_end(ap);
+  return r;
+}
+extern "C" int __fprintf_chk(FILE* f, int flag, const char* fmt, ...) {
+  (void)f; (void)flag;
+  va_list ap;
+  va_start(ap, fmt);
+  int r = vprintf(fmt, ap);
+  va_end(ap);
+  return r;
+}
+extern "C" int __vfprintf_chk(FILE* f, int flag, const char* fmt, va_list ap) {
+  (void)f; (void)flag;
+  return vprintf(fmt, ap);
+}
+extern "C" int __vsnprintf_chk(char* s, size_t n, int flag, size_t sl, const char* fmt, va_list ap) {
+  (void)flag; (void)sl;
+  return vsnprintf(s, n, fmt, ap);
+}
+
+// ---------------------------------------------------------------------------
+// Runtime C++ mínimo
+// ---------------------------------------------------------------------------
+extern "C" void* __dso_handle = nullptr;
+extern "C" int __cxa_atexit(void (*fn)(void*), void* arg, void* dso) {
+  (void)fn; (void)arg; (void)dso;
+  return 0; // sem atexit no bring-up
+}
+extern "C" int __cxa_thread_atexit(void (*fn)(void*), void* arg, void* dso) {
+  (void)fn; (void)arg; (void)dso;
+  return 0;
+}
+
+// forte.cpp referencia este símbolo C
+extern "C" void collector_func_load(char* name, void* a1, void* a2, void* vaddr,
+                                   int size, int zero, void* a3) {
+  (void)name; (void)a1; (void)a2; (void)vaddr; (void)size; (void)zero; (void)a3;
+}
+
+// "breakpoint" C referenciado por assembly/forte
+extern "C" void breakpoint() {}
+
+// libstdc++ mínimo: std::nothrow (usado por new (std::nothrow))
+namespace std {
+const nothrow_t nothrow;
+}

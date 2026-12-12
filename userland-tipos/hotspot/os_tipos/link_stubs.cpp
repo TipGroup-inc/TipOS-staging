@@ -34,14 +34,6 @@ void ThreadLocalStorage::set_thread(Thread* thread) { g_stub_thr_current = threa
 // ---------------------------------------------------------------------------
 // PerfMemory: sem /proc e sem attach no TipOS por enquanto
 // ---------------------------------------------------------------------------
-char* PerfMemory::_start = nullptr;
-char* PerfMemory::_end = nullptr;
-char* PerfMemory::_top = nullptr;
-size_t PerfMemory::_capacity = 0;
-PerfDataPrologue* PerfMemory::_prologue = nullptr;
-volatile int PerfMemory::_initialized = 0;
-volatile bool PerfMemory::_destroyed = false;
-
 void PerfMemory::create_memory_region(size_t sizep) { (void)sizep; }
 void PerfMemory::delete_memory_region() {}
 void PerfMemory::attach(int vmid, char** addrp, size_t* size, JavaThread* thread) {
@@ -80,14 +72,4 @@ void VMError::interrupt_reporting_thread() {}
 void VMError::install_secondary_signal_handler() {}
 void VMError::check_failing_cds_access(outputStream* st, const void* siginfo) {
   (void)st; (void)siginfo;
-}
-
-// ---------------------------------------------------------------------------
-// forte.cpp declara collector_func_load fraco; define vazio.
-// ---------------------------------------------------------------------------
-void collector_func_load(char* name, void* null_argument_1, void* null_argument_2,
-                         void* vaddr, int size, int zero_argument,
-                         void* null_argument_3) {
-  (void)name; (void)null_argument_1; (void)null_argument_2; (void)vaddr;
-  (void)size; (void)zero_argument; (void)null_argument_3;
 }

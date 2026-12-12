@@ -119,7 +119,8 @@ $(GEN)/adfiles/ad_x86.cpp: $(OUT)/tools/adlc $(OUT)/support/all-ad-src.ad
 OUR_OBJS := $(OBJ)/our/os_tipos.o $(OBJ)/our/os_tipos_extra.o \
             $(OBJ)/our/link_stubs.o \
             $(OBJ)/our/tipos_libc.o $(OBJ)/our/tipos_libc_str.o \
-            $(OBJ)/our/tipos_libc_math.o $(OBJ)/our/tipos_setjmp.o \
+            $(OBJ)/our/tipos_libc_math.o $(OBJ)/our/tipos_libc_ext.o \
+            $(OBJ)/our/tipos_setjmp.o \
             $(OBJ)/our/tipos_x86_64.o $(OBJ)/our/safefetch_tipos_x86_64.o
 
 OBJS := $(FULLSRCS:%.cpp=$(OBJ)/%.o) $(OUR_OBJS)
@@ -184,3 +185,13 @@ $(OBJ)/our/%.o: $(REPO)/os_tipos/%.S
 lib: wave
 	ar rcs $(OUT)/libjvm.a $(OBJS)
 	@echo "$(OUT)/libjvm.a: $(words $(OBJS)) objetos"
+
+# link: monta o executável (entry JNI_CreateJavaVM). Endereço alto por
+# enquanto: o carregamento dinâmico do kernel cobre vaddr acima da RAM.
+LINK_ADDR ?= 0x38000000
+link: lib
+	$(CXX) -nostdlib -static -no-pie -Wl,--build-id=none \
+	  -Wl,-Ttext=$(LINK_ADDR) -Wl,-e,JNI_CreateJavaVM \
+	  -Wl,--whole-archive $(OUT)/libjvm.a -Wl,--no-whole-archive \
+	  $(shell $(CXX) -print-libgcc-file-name) -o $(OUT)/libjvm.elf
+	@echo "link: $(OUT)/libjvm.elf em $(LINK_ADDR)"

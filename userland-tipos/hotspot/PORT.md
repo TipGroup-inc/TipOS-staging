@@ -73,10 +73,13 @@ checks e safepoints). **Isso é trabalho de kernel antes do JVM.**
   + `link_stubs.cpp` (TLS provisório, PerfMemory, AttachListener,
   ElfDecoder, VMError) + `tipos_x86_64.S`/`safefetch_tipos_x86_64.S`
   (copiados do linux_x86: _Copy_*, SpinPause, SafeFetch).
-  **O wave completo compila: 864 objetos, 0 erros, `libjvm.a` gerado.**
-  Do nm, faltam 76 símbolos (quase todos libc: stdio, conversões,
-  __*_chk, qsort, getenv). Falta: TLS real (Thread::_thr_current é
-  __thread), threads de verdade (fork+handshake) e o link do executável.
+  **O wave completo compila (865 objetos, 0 erros) e o `libjvm.elf`
+  LINKA em 0x38000000** (`make -f ... link`)! `tipos_libc_ext.cpp`
+  fechou os símbolos de libc que faltavam (stdio, arquivos, conversões,
+  ctype, qsort, math, __*_chk, runtime C++).
+  Falta pra rodar: TLS real (Thread::_thr_current é __thread), threads
+  de verdade (fork+handshake), java.base (jimage + nativos) e o
+  bring-up do JNI_CreateJavaVM.
 - **M3:** pré-requisitos do kernel: sinais de verdade, futex com
   fila de espera, TLS nativo, clock nativo.
 - **M4:** linkar `libjvm.elf` num endereço baixo do userland e chamar
