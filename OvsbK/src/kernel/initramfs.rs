@@ -94,6 +94,12 @@ pub static FILES: &[InitFile] = &[
         data: include_bytes!(env!("TIPOS_SIGTEST")),
     },
     InitFile {
+        // Teste da fila de espera do futex + timeout. Fonte:
+        // userland-tipos/tests/futextest.c.
+        path: "/bin/futextest",
+        data: include_bytes!(env!("TIPOS_FUTEXTEST")),
+    },
+    InitFile {
         path: "/bin/x11",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/build/x11.elf")),
     },

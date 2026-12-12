@@ -163,12 +163,16 @@ fn main() {
     let init_script = pick_file(&[&tipos_root.join("etc-init")], &out_dir, "etc-init");
     // sigtest: teste da entrega de sinais do kernel (SIGTRAP/SIGSEGV).
     let sigtest = pick_file(&[&tipos_root.join("build/sigtest.elf")], &out_dir, "build/sigtest.elf");
+    // futextest: teste da fila de espera do futex + timeout.
+    let futextest =
+        pick_file(&[&tipos_root.join("build/futextest.elf")], &out_dir, "build/futextest.elf");
     println!("cargo:rustc-env=TIPOS_SHELL_DATA={}", shell_data.display());
     println!("cargo:rustc-env=TIPOS_FVWM_CONFIG={}", fvwm_config.display());
     println!("cargo:rustc-env=TIPOS_INIT={}", init_script.display());
     println!("cargo:rustc-env=TIPOS_SIGTEST={}", sigtest.display());
+    println!("cargo:rustc-env=TIPOS_FUTEXTEST={}", futextest.display());
     println!("cargo:rerun-if-env-changed=TIPOS_USERLAND");
-    for p in [&shell_data, &fvwm_config, &init_script, &sigtest] {
+    for p in [&shell_data, &fvwm_config, &init_script, &sigtest, &futextest] {
         println!("cargo:rerun-if-changed={}", p.display());
     }
 }

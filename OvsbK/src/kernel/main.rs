@@ -33,6 +33,7 @@ mod compat;
 mod anon;
 mod drm; // Fase 7: DRM minimo (/dev/dri/card0, virgl)
 mod frames; // frames fisicos 4 KB p/ mapeamento dinamico de ELF
+mod futex; // fila de espera de FUTEX_WAIT/WAKE
 mod epoll;
 mod idt;
 mod initramfs;

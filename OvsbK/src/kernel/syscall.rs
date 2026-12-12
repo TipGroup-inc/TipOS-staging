@@ -47,6 +47,9 @@ pub const SYS_SIGACTION: usize = 32;
 /// sigreturn: chamada pelo restorer do handler para voltar ao contexto
 /// interrompido (o contexto está na stack do usuário, em RSP).
 pub const SYS_SIGRETURN: usize = 33;
+/// futex(addr, op, val, timeout_ptr): op 0 = WAIT, 1 = WAKE (a mesma
+/// semântica do futex(2) do Linux, mas pela ABI nativa do TipOS).
+pub const SYS_FUTEX: usize = 34;
 
 pub const SYS_EXIT: usize = 1;
 pub const SYS_WRITE: usize = 2;
@@ -88,6 +91,17 @@ pub struct Frame {
     pub rcx: usize,
     pub rax: usize,
     pub vector: usize,
+}
+
+/// futex(addr, op, val, timeout): WAIT (op 0) bloqueia enquanto
+/// `*addr == val`; WAKE (op 1) acorda até `val` waiters. Igual ao
+/// futex(2) do Linux, compartilhado com a camada de compatibilidade.
+pub(crate) fn do_futex(addr: usize, op: usize, val: usize, timeout: usize) -> usize {
+    match op & 0x7f {
+        0 => crate::futex::wait(addr, val as u32, timeout) as usize,
+        1 => crate::futex::wake(addr, val),
+        _ => errno(-38), // ENOSYS (WAKE_OP/REQUEUE/etc ainda não)
+    }
 }
 
 /// sigaction(signum, act, oldact): instala ou consulta o handler de um
@@ -1780,6 +1794,7 @@ pub extern "C" fn syscall_dispatch(frame: *mut Frame) {
         SYS_MEMINFO => do_meminfo(f.rdi),
         SYS_SIGACTION => do_sigaction(f.rdi, f.rsi, f.rdx),
         SYS_SIGRETURN => do_sigreturn(frame),
+        SYS_FUTEX => do_futex(f.rdi, f.rsi, f.rdx, f.r10),
         _ => errno(-38), // -ENOSYS
     };
     f.rax = result;

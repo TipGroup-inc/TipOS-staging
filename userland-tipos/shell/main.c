@@ -342,6 +342,12 @@ static void run_command(char *line) {
         long r = sys_execve("/bin/sigtest", argv);
         print("execve /bin/sigtest falhou\n");
         (void)r;
+    } else if (streq(line, "futextest")) {
+        // Teste da fila de espera do futex + timeout.
+        char *argv[] = { "/bin/futextest", NULL };
+        long r = sys_execve("/bin/futextest", argv);
+        print("execve /bin/futextest falhou\n");
+        (void)r;
     } else if (streq(line, "hello")) {
         char *argv[] = { "/bin/hello", NULL };
         long r = sys_execve("/bin/hello", argv);

@@ -17,7 +17,7 @@ CFLAGS := -nostdlib -static -no-pie -Os -fno-stack-protector \
 
 .PHONY: all clean
 
-all: $(BUILD_DIR)/tipsh.elf $(BUILD_DIR)/sigtest.elf
+all: $(BUILD_DIR)/tipsh.elf $(BUILD_DIR)/sigtest.elf $(BUILD_DIR)/futextest.elf
 
 # Base 0x03000000 igual à do shell original: o carregador ELF do kernel
 # carrega os segmentos PT_LOAD no p_vaddr, sem CR3 separado.
@@ -30,6 +30,11 @@ $(BUILD_DIR)/tipsh.elf: shell/main.c shell/font8x8.h link.ld
 $(BUILD_DIR)/sigtest.elf: tests/sigtest.c link.ld
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(CFLAGS) -Ttext=0x02A00000 -T link.ld -o $@ tests/sigtest.c
+
+# futextest: fila de espera do futex + timeout. Base 0x02B00000.
+$(BUILD_DIR)/futextest.elf: tests/futextest.c link.ld
+	@mkdir -p $(BUILD_DIR)
+	$(CC) $(CFLAGS) -Ttext=0x02B00000 -T link.ld -o $@ tests/futextest.c
 
 clean:
 	rm -rf $(BUILD_DIR)

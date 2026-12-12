@@ -3224,57 +3224,9 @@ pub fn linux_syscall_dispatch(
         199 => 0, // fremovexattr
         201 => crate::drivers::pit::now_ns() / 1_000_000_000, // time: segundos desde o boot (sem RTC)
         202 => {
-            // futex (2026-12-04, regressao do desktop): WAIT com espera
-            // de verdade. Antes o stub retornava 0 na hora, e qualquer
-            // waiter (ex.: o Xfbdev no input_mutex) girava em loop de
-            // syscalls a ~1,4M/s matando o scheduler de fome — o
-            // tick_hook so preempta a cada 200k syscalls, entao a sessao
-            // levava ~10 min para os 7000 yields do xstart e o desktop
-            // nunca subia no tempo do teste. Agora o WAIT cede a CPU
-            // (scheduler) ate *uaddr mudar; o retorno 0 apos o limite
-            // de yields e um wakeup espurio (legal: o chamador re-checa
-            // a condicao). WAKE e no-op: os waiters fazem polling do
-            // valor, entao nao ha lista de espera para acordar. O
-            // timeout (a4, timespec relativo) agora e honrado — o
-            // relogio real (PIT) existe desde 2026-12-04; sem timeout,
-            // o limite de yields faz o papel de timeout maximo.
-            let op = (a2 as u32) & 0x7f; // tira PRIVATE(128)/REALTIME(256)
-            match op {
-                0 => {
-                    // FUTEX_WAIT / FUTEX_WAIT_PRIVATE.
-                    if !syscall::user_range_ok(a1, 4) {
-                        return errno(-14);
-                    }
-                    let cur = unsafe { *(a1 as *const u32) };
-                    if cur != a3 as u32 {
-                        return errno(-11); // EAGAIN: valor ja mudou
-                    }
-                    let deadline = if a4 != 0 {
-                        read_timespec_ns(a4 as usize).map(|ns| {
-                            crate::drivers::pit::now_ns().saturating_add(ns)
-                        })
-                    } else {
-                        None
-                    };
-                    for _ in 0..100_000 {
-                        if let Some(d) = deadline {
-                            if crate::drivers::pit::now_ns() >= d {
-                                return errno(-110); // ETIMEDOUT
-                            }
-                        }
-                        unsafe {
-                            crate::process::scheduler();
-                        }
-                        let cur2 = unsafe { *(a1 as *const u32) };
-                        if cur2 != a3 as u32 {
-                            return 0;
-                        }
-                    }
-                    0 // wakeup espurio apos o limite; o chamador retenta
-                }
-                1 => 0, // FUTEX_WAKE / FUTEX_WAKE_PRIVATE: sem lista; polling
-                _ => 0, // demais ops (REQUEUE, PI, BITSET...): nao implementadas
-            }
+            // futex: WAIT bloqueia de verdade (fila em kernel/futex.rs) e
+            // WAKE acorda. A mesma implementacao da ABI nativa (34).
+            syscall::do_futex(a1, a2, a3, a4) as u64
         }
         203 => 0, // sched_setaffinity (duplicado, ver 159)
         204 => {

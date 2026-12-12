@@ -18,7 +18,28 @@ use core::alloc::Layout;
 pub enum ProcState {
     Running,
     Ready,
+    /// Bloqueado (ex.: FUTEX_WAIT). O escalonador não escolhe; só volta
+    /// a Running com um wake explícito (futex) ou timeout do timer.
+    Waiting,
     Zombie,
+}
+
+/// Estado do processo `pid` (None se ele não existe mais).
+pub unsafe fn proc_state(pid: usize) -> Option<ProcState> {
+    let p = find_pid(pid);
+    if p.is_null() {
+        None
+    } else {
+        Some((*p).state)
+    }
+}
+
+/// Troca o estado do processo `pid` (futex bloqueia/acorda).
+pub unsafe fn set_proc_state(pid: usize, state: ProcState) {
+    let p = find_pid(pid);
+    if !p.is_null() {
+        (*p).state = state;
+    }
 }
 
 // File descriptors por processo.
@@ -813,6 +834,7 @@ pub unsafe fn remove_process(p: *mut PCB) {
         }
         q = (*q).next;
     }
+    crate::futex::remove_pid((*p).pid);
     free_user_stack((*p).user_stack_base);
     free_kernel_stack((*p).kernel_stack_top);
     alloc::alloc::dealloc(p as *mut u8, Layout::new::<PCB>());
