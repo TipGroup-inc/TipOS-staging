@@ -27,10 +27,20 @@ constexpr size_t PAGE = 4096;
 // ---------------------------------------------------------------------------
 // Init
 // ---------------------------------------------------------------------------
+// O loader do TipOS não roda .init_array (construtores estáticos do C++),
+// então os statics do HotSpot que dependem de inicialização dinâmica ficam
+// zerados. Os streams default do tty são inicializados como `= stderr`/
+// `= stdout` no Linux; aqui acertamos na mão (são privados, acesso pelo
+// nome mangled).
+extern "C" void* _ZN13defaultStream13_error_streamE;
+extern "C" void* _ZN13defaultStream14_output_streamE;
+
 void os::init(void) {
   OSInfo::set_vm_page_size(PAGE);
   OSInfo::set_vm_allocation_granularity(PAGE);
   os::set_processor_count(1);
+  _ZN13defaultStream13_error_streamE = stderr;
+  _ZN13defaultStream14_output_streamE = stdout;
 }
 
 jint os::init_2(void) { return JNI_OK; }

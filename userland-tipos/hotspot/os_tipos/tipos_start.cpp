@@ -106,10 +106,19 @@ extern "C" void* tipos_tls_new() {
 }
 
 /// Chamado pelo _start (tipos_start.S). Nunca retorna.
+extern "C" void (*__init_array_start[])();
+extern "C" void (*__init_array_end[])();
+
 extern "C" void tipos_start_c(unsigned long* sp) {
   ::printf("tipos: _start sp=%p argc=%lu\n", (void*)sp, sp[0]);
   tls_init(sp);
-  ::printf("tipos: tls ok\n");
+  // Construtores estáticos do C++ (.init_array): o loader do kernel não
+  // roda eles; sem isso os statics do HotSpot ficam zerados (crash em
+  // defaultStream, GCConfig...). Símbolos vêm do link (--defsym).
+  for (void (**p)() = __init_array_start; p != __init_array_end; p++) {
+    (*p)();
+  }
+  ::printf("tipos: tls+ctores ok\n");
 
   // Launcher mínimo: cria a VM com opções de bring-up e tenta uma classe.
   JavaVMOption opts[5];

@@ -56,6 +56,8 @@ pub const SYS_SET_TLS: usize = 35;
 pub const SYS_CLOCKGETTIME: usize = 36;
 /// nanosleep(timespec*): dorme cedendo a CPU até o deadline.
 pub const SYS_NANOSLEEP: usize = 37;
+/// stat(path, buf): stat mínimo (struct stat do Linux x86-64, 144 B).
+pub const SYS_STAT: usize = 38;
 
 pub const SYS_EXIT: usize = 1;
 pub const SYS_WRITE: usize = 2;
@@ -240,6 +242,55 @@ pub(crate) fn do_sigreturn(frame: *mut Frame) -> usize {
         }
         ctx.add(14).read()
     }
+}
+
+/// stat(path, buf): stat mínimo no layout do Linux x86-64. Preenche
+/// st_mode (offset 24), st_nlink (20) e st_size (48). Usado pelo
+/// osSupport da jimage (tamanho do /lib/modules) e pelo dll_locate_lib.
+fn do_stat(path_addr: usize, buf_addr: usize) -> usize {
+    if buf_addr == 0 || !user_range_ok(buf_addr, 144) {
+        return errno(-14);
+    }
+    let path = match user_path_str(path_addr) {
+        Some(p) => p,
+        None => return errno(-14),
+    };
+    let mut nb = [0u8; 256];
+    let n = norm_path(path, &mut nb);
+    let norm = match core::str::from_utf8(&nb[..n]) {
+        Ok(s) => s,
+        Err(_) => return errno(-2),
+    };
+    let mut size = 0usize;
+    let mut found = false;
+    for f in crate::initramfs::FILES.iter() {
+        if f.path == norm {
+            size = f.data.len();
+            found = true;
+            break;
+        }
+    }
+    // Também aceita diretório conhecido (modo dir, tamanho 0).
+    if !found && norm.starts_with('/') && !norm.contains('.') {
+        found = true;
+    }
+    if !found {
+        // caminho pode existir só como dispositivo (/dev/...) - tenta abrir.
+        let fd = do_open(path_addr);
+        if (fd as isize) < 0 {
+            return errno(-2);
+        }
+        unsafe { crate::process::fd_close(fd) };
+        found = true;
+    }
+    unsafe {
+        core::ptr::write_bytes(buf_addr as *mut u8, 0, 144);
+        let b = buf_addr as *mut u8;
+        (b.add(20) as *mut u64).write_unaligned(1); // st_nlink
+        (b.add(24) as *mut u32).write_unaligned(0o100644); // st_mode: regular
+        (b.add(48) as *mut i64).write_unaligned(size as i64); // st_size
+    }
+    0
 }
 
 /// meminfo(ptr): escreve [bump, used, entries] da arena no buffer do
@@ -850,6 +901,40 @@ pub(crate) fn do_read(fd: usize, buf_addr: usize, count: usize) -> usize {
     }
 }
 
+/// Normaliza um caminho absoluto (colapsa "//", ".", "..") em `out`.
+/// Retorna o tamanho. Usado pelo open/stat nativos: o HotSpot abre
+/// "//lib/modules" (java.home="/" + caminho).
+fn norm_path(path: &str, out: &mut [u8; 256]) -> usize {
+    out[0] = b'/';
+    let mut n = 1usize;
+    let mut ends = [0usize; 32]; // fim de cada componente já escrito
+    let mut k = 0usize;
+    for part in path.split('/') {
+        if part.is_empty() || part == "." {
+            continue;
+        }
+        if part == ".." {
+            if k > 0 {
+                k -= 1;
+                n = ends[k]; // volta pro fim do componente anterior
+            }
+            continue;
+        }
+        if n > 1 {
+            out[n] = b'/';
+            n += 1;
+        }
+        let take = core::cmp::min(part.len(), 255 - n);
+        out[n..n + take].copy_from_slice(&part.as_bytes()[..take]);
+        n += take;
+        if k < ends.len() {
+            ends[k] = n;
+            k += 1;
+        }
+    }
+    n
+}
+
 pub(crate) fn do_open(path_addr: usize) -> usize {
     if path_addr < 4096 {
         return errno(-14);
@@ -886,8 +971,13 @@ pub(crate) fn do_open(path_addr: usize) -> usize {
     }
     // Arquivos do initramfs (/bin/shell, /bin/hello, ...).
     if let Some(path) = user_path_str(path_addr) {
+        // Normaliza: o HotSpot abre "//lib/modules" (java.home="/" + path)
+        // e comparações exatas não toleram barras duplicadas, baka~ >_<
+        let mut nb = [0u8; 256];
+        let nn = norm_path(path, &mut nb);
+        let norm = core::str::from_utf8(&nb[..nn]).unwrap_or(path);
         for (i, f) in crate::initramfs::FILES.iter().enumerate() {
-            if f.path == path {
+            if f.path == norm {
                 match unsafe { process::fd_alloc(process::FD_FILE as u8, i as u16) } {
                     Some(fd) => return fd,
                     None => return errno(-24),
@@ -1852,6 +1942,7 @@ pub extern "C" fn syscall_dispatch(frame: *mut Frame) {
         SYS_SET_TLS => do_set_tls(f.rdi),
         SYS_CLOCKGETTIME => do_clockgettime(f.rdi, f.rsi),
         SYS_NANOSLEEP => do_nanosleep(f.rdi),
+        SYS_STAT => do_stat(f.rdi, f.rsi),
         _ => errno(-38), // -ENOSYS
     };
     f.rax = result;

@@ -190,10 +190,23 @@ lib: wave
 # link: monta o executável (entry JNI_CreateJavaVM). Endereço alto por
 # enquanto: o carregamento dinâmico do kernel cobre vaddr acima da RAM.
 LINK_ADDR ?= 0x38000000
-link: lib
-	$(CXX) -nostdlib -static -no-pie -Wl,--build-id=none \
+# Link em dois passos: o 1o descobre onde caiu .init_array, o 2o define
+# __init_array_start/end (o _start do TipOS roda os construtores estáticos
+# do C++ - o loader do kernel não roda .init_array). Os símbolos são
+# absolutos e não mudam o layout.
+LINKCMD = $(CXX) -nostdlib -static -no-pie -Wl,--build-id=none \
 	  -Wl,-Ttext=$(LINK_ADDR) -Wl,-e,_start \
 	  -Wl,--whole-archive $(OUT)/libjvm.a -Wl,--no-whole-archive \
 	  build/javabase/libjavabase.a \
-	  $(shell $(CXX) -print-libgcc-file-name) -o $(OUT)/libjvm.elf
-	@echo "link: $(OUT)/libjvm.elf em $(LINK_ADDR)"
+	  $(shell $(CXX) -print-libgcc-file-name)
+
+link: lib
+	$(LINKCMD) -o $(OUT)/libjvm.elf
+	@a=$$(readelf -SW $(OUT)/libjvm.elf | awk '/\] \.init_array/{print $$5}'); \
+	z=$$(readelf -SW $(OUT)/libjvm.elf | awk '/\] \.init_array/{print $$7}'); \
+	if [ -n "$$a" ]; then \
+	  end=$$(printf '0x%x' $$((0x$$a + 0x$$z))); \
+	  $(LINKCMD) -Wl,--defsym=__init_array_start=0x$$a \
+	    -Wl,--defsym=__init_array_end=$$end -o $(OUT)/libjvm.elf; \
+	fi
+	@echo "link: $(OUT)/libjvm.elf em $(LINK_ADDR) (init_array: $$(readelf -SW $(OUT)/libjvm.elf | awk '/\] \.init_array/{print $$5}'))"

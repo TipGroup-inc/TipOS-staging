@@ -37,6 +37,7 @@ enum : long {
   SYS_SET_TLS = 35,
   SYS_CLOCKGETTIME = 36,
   SYS_NANOSLEEP = 37,
+  SYS_STAT = 38,
 };
 
 static inline long syscall3(long n, long a, long b, long c) {
@@ -104,6 +105,9 @@ static inline long futex(volatile void* addr, int op, uint32_t val,
 }
 static inline long set_tls(void* base) {
   return syscall3(SYS_SET_TLS, (long)base, 0, 0);
+}
+static inline long stat(const char* path, void* buf) {
+  return syscall3(SYS_STAT, (long)path, (long)buf, 0);
 }
 static inline uint64_t clock_ns() {
   long ts[2] = {0, 0};

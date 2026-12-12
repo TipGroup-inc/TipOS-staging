@@ -48,24 +48,14 @@ static void init_files() {
   g_files[2].used = 1; g_files[2].fd = 2;
 }
 
+// Inicialização ESTÁTICA (endereços constantes): o loader do TipOS não roda
+// .init_array, então construtor global não serve. Os fd de 0/1/2 são
+// ajustados por init_files(), chamada no começo de cada função de stdio.
 extern "C" {
-FILE* stdin;
-FILE* stdout;
-FILE* stderr;
+FILE* stdin = reinterpret_cast<FILE*>(&g_files[0]);
+FILE* stdout = reinterpret_cast<FILE*>(&g_files[1]);
+FILE* stderr = reinterpret_cast<FILE*>(&g_files[2]);
 }
-
-struct TiposStdioInit {
-  TiposStdioInit() {
-    init_files();
-    stdin = &g_files[0].f;
-    stdout = &g_files[1].f;
-    stderr = &g_files[2].f;
-  }
-};
-// Construtor global roda na .init_array (o kernel/loader não roda .init_array
-// hoje). Por isso as funções chamam init_files() antes de usar e os
-// ponteiros são ajustados sob demanda em stdio_file().
-static TiposStdioInit g_stdio_init __attribute__((used));
 
 static FILE* alloc_file(int fd) {
   init_files();
@@ -80,44 +70,56 @@ static FILE* alloc_file(int fd) {
 }
 
 extern "C" FILE* fopen(const char* path, const char* mode) {
+  init_files();
   (void)mode;
   long fd = tipos_abi::open(path);
   if (fd < 0) return nullptr;
   return alloc_file((int)fd);
 }
-extern "C" FILE* fdopen(int fd, const char* mode) { (void)mode; return alloc_file(fd); }
+extern "C" FILE* fdopen(int fd, const char* mode) {
+  init_files(); (void)mode; return alloc_file(fd); }
 extern "C" int fclose(FILE* f) {
+  init_files();
   int fd = tf(f)->fd;
   tf(f)->used = 0;
   tf(f)->fd = -1;
   return fd >= 3 ? (int)tipos_abi::close(fd) : 0;
 }
-extern "C" int fflush(FILE* f) { (void)f; return 0; }
-extern "C" int fileno(FILE* f) { return tf(f)->fd; }
-extern "C" void flockfile(FILE* f) { (void)f; }
-extern "C" void funlockfile(FILE* f) { (void)f; }
+extern "C" int fflush(FILE* f) {
+  init_files(); (void)f; return 0; }
+extern "C" int fileno(FILE* f) {
+  init_files(); return tf(f)->fd; }
+extern "C" void flockfile(FILE* f) {
+  init_files(); (void)f; }
+extern "C" void funlockfile(FILE* f) {
+  init_files(); (void)f; }
 
 extern "C" size_t fread(void* buf, size_t size, size_t n, FILE* f) {
+  init_files();
   size_t total = size * n;
   long r = tipos_abi::read(tf(f)->fd, buf, total);
   if (r <= 0) return 0;
   return (size_t)r / size;
 }
 extern "C" size_t fwrite(const void* buf, size_t size, size_t n, FILE* f) {
+  init_files();
   size_t total = size * n;
   long r = tipos_abi::write(tf(f)->fd, buf, total);
   if (r <= 0) return 0;
   return (size_t)r / size;
 }
 extern "C" int fputc(int c, FILE* f) {
+  init_files();
   char ch = (char)c;
   return tipos_abi::write(tf(f)->fd, &ch, 1) == 1 ? c : -1;
 }
 extern "C" int getc(FILE* f) {
+  init_files();
   unsigned char ch;
   return tipos_abi::read(tf(f)->fd, &ch, 1) == 1 ? ch : -1;
 }
 extern "C" char* fgets(char* s, int n, FILE* f) {
+  init_files();
   int i = 0;
   while (i < n - 1) {
     char ch;
@@ -131,9 +133,11 @@ extern "C" char* fgets(char* s, int n, FILE* f) {
   return s;
 }
 extern "C" int fseek(FILE* f, long off, int whence) {
+  init_files();
   return tipos_abi::lseek(tf(f)->fd, off, whence) < 0 ? -1 : 0;
 }
-extern "C" long ftell(FILE* f) { return (long)tipos_abi::lseek(tf(f)->fd, 0, 1); }
+extern "C" long ftell(FILE* f) {
+  init_files(); return (long)tipos_abi::lseek(tf(f)->fd, 0, 1); }
 extern "C" int ftruncate(int fd, off_t len) {
   return (int)tipos_abi::syscall3(26 /* ftruncate */, fd, (long)len, 0);
 }
@@ -152,14 +156,10 @@ extern "C" int poll(struct pollfd* fds, nfds_t nfds, int timeout) {
   return (int)tipos_abi::syscall3(13 /* poll */, (long)fds, (long)nfds, timeout);
 }
 extern "C" int stat(const char* path, struct stat* sbuf) {
-  // Sem stat na ABI nativa: aproxima tentando abrir o caminho (o VFS
-  // decide se existe). Tamanho/tipo ficam zerados + modo regular.
-  if (sbuf != nullptr) memset(sbuf, 0, sizeof(*sbuf));
-  long fd = tipos_abi::open(path);
-  if (fd < 0) return -1;
-  tipos_abi::close(fd);
-  if (sbuf != nullptr) sbuf->st_mode = 0100644;
-  return 0;
+  // stat mínimo do kernel (SYS_STAT): modo regular + tamanho real do
+  // arquivo do initramfs. A jimage usa o tamanho do /lib/modules.
+  if (sbuf == nullptr) return -1;
+  return tipos_abi::stat(path, sbuf) == 0 ? 0 : -1;
 }
 extern "C" void* mmap(void* addr, size_t len, int prot, int flags, int fd, off_t off) {
   return reinterpret_cast<void*>(tipos_abi::mmap(addr, len, prot, flags, fd, (long)off));

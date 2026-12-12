@@ -168,14 +168,17 @@ fn main() {
         pick_file(&[&tipos_root.join("build/futextest.elf")], &out_dir, "build/futextest.elf");
     // jvm: libjvm linkado (stripped) p/ o bring-up do HotSpot no TipOS.
     let jvm = pick_file(&[&tipos_root.join("build/jvm.elf")], &out_dir, "build/jvm.elf");
+    // modules: jimage com o java.base (gerado por scripts/make-jimage.py).
+    let modules = pick_file(&[&tipos_root.join("build/modules")], &out_dir, "build/modules");
     println!("cargo:rustc-env=TIPOS_SHELL_DATA={}", shell_data.display());
     println!("cargo:rustc-env=TIPOS_FVWM_CONFIG={}", fvwm_config.display());
     println!("cargo:rustc-env=TIPOS_INIT={}", init_script.display());
     println!("cargo:rustc-env=TIPOS_SIGTEST={}", sigtest.display());
     println!("cargo:rustc-env=TIPOS_FUTEXTEST={}", futextest.display());
     println!("cargo:rustc-env=TIPOS_JVM={}", jvm.display());
+    println!("cargo:rustc-env=TIPOS_MODULES={}", modules.display());
     println!("cargo:rerun-if-env-changed=TIPOS_USERLAND");
-    for p in [&shell_data, &fvwm_config, &init_script, &sigtest, &futextest, &jvm] {
+    for p in [&shell_data, &fvwm_config, &init_script, &sigtest, &futextest, &jvm, &modules] {
         println!("cargo:rerun-if-changed={}", p.display());
     }
 }

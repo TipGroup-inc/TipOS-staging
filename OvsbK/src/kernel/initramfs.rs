@@ -109,6 +109,12 @@ pub static FILES: &[InitFile] = &[
     // o arquivo no disco antes de chamar dll_load (os::stat). Como o
     // java.base está linkado dentro do libjvm, basta existir o nome -
     // o dll_load do os_tipos devolve o handle simbólico.
+    InitFile {
+        // Module image (jimage do java.base), gerado por
+        // userland-tipos/hotspot/scripts/make-jimage.py.
+        path: "/lib/modules",
+        data: include_bytes!(env!("TIPOS_MODULES")),
+    },
     InitFile { path: "/libjimage.so", data: b"" },
     InitFile { path: "/libzip.so", data: b"" },
     InitFile { path: "/libjava.so", data: b"" },
