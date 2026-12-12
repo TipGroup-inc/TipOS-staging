@@ -77,9 +77,13 @@ checks e safepoints). **Isso é trabalho de kernel antes do JVM.**
   LINKA em 0x38000000** (`make -f ... link`)! `tipos_libc_ext.cpp`
   fechou os símbolos de libc que faltavam (stdio, arquivos, conversões,
   ctype, qsort, math, __*_chk, runtime C++).
-  Falta pra rodar: TLS real (Thread::_thr_current é __thread), threads
-  de verdade (fork+handshake), java.base (jimage + nativos) e o
-  bring-up do JNI_CreateJavaVM.
+  **Estado (2026-12-12):** com a arena de 112 MB e o java.base ligado, a
+  VM passa de `init_globals` (rc=0), do code cache, do VM_Version, dos
+  stubs, do SerialHeap, do Universe e chega em `Threads::create_vm` no
+  ponto de criar a thread **Watcher** (`cvmark: before_watcher`) - ali
+  trava: o create_thread por fork+handshake precisa ser depurado. Já
+  roda antes disso: TLS do thread principal, .init_array, jimage,
+  classLoader_init1, geração de adapters.
 - **Launcher (2026-12-12):** `tipos_start_asm.S` (entry `_start` captura
   RSP) + `tipos_start.cpp` (TLS a partir do PT_TLS via auxv, chama
   `JNI_CreateJavaVM` com opções de bring-up). O `/bin/jvm` (14 MB
