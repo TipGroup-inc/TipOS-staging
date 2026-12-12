@@ -37,7 +37,7 @@ xstart
 
 ## Memória: o que era e o que mudou
 
-A arena anônima (`anon.rs`, 0x05000000–0x08000000, 48 MB) serve o
+A arena anônima (`anon.rs`, 0x04400000–0x06800000, 36 MB) serve o
 `brk`, o `mmap` anônimo/de arquivo e o memfd. Antes (medido no boot do
 desktop) ela chegava ao fim do bump com a tabela de blocos cheia:
 
