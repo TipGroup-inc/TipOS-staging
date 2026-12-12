@@ -114,12 +114,12 @@ $(GEN)/adfiles/ad_x86.cpp: $(OUT)/tools/adlc $(OUT)/support/all-ad-src.ad
 # ---- compilacao completa (lista gerada reflete JvmFeatures.gmk) ----
 -include $(OUT)/all-srcs.mk
 
-OURSRCS := os_tipos.cpp tipos_libc.cpp tipos_libc_str.c tipos_libc_math.cpp \
-           tipos_setjmp.S link_stubs.cpp link_stubs_manual.cpp \
-           link_stubs_gc.cpp link_stubs_osinline.cpp
+# Fontes nossos (os_tipos/). TODO quando o link cobrar: math
+# (tipos_libc_math.cpp) e os stubs de link (link_stubs*.cpp).
+OUR_OBJS := $(OBJ)/our/os_tipos.o $(OBJ)/our/tipos_libc.o \
+            $(OBJ)/our/tipos_libc_str.o $(OBJ)/our/tipos_setjmp.o
 
-OBJS := $(FULLSRCS:%.cpp=$(OBJ)/%.o) $(OURSRCS:%.cpp=$(OBJ)/our/%.o) \
-        $(OBJ)/our/tipos_libc_str.o $(OBJ)/our/tipos_setjmp.o
+OBJS := $(FULLSRCS:%.cpp=$(OBJ)/%.o) $(OUR_OBJS)
 
 wave: gensrc $(OBJS)
 	@echo "wave: $(words $(OBJS)) objetos"
@@ -129,6 +129,22 @@ wave: gensrc $(OBJS)
 one:
 	@mkdir -p $(OUT)/one
 	$(CXX) $(CXXFLAGS) $(INC) -c -o $(OUT)/one/one.o $(HS)/$(FILE)
+
+# idem para um fonte NOSSO:
+#   make -f ... oneour FILE=os_tipos/os_tipos.cpp
+oneour:
+	@mkdir -p $(OUT)/one
+	$(CXX) $(CXXFLAGS) $(INC) -I$(REPO)/os_tipos -c -o $(OUT)/one/one.o $(REPO)/$(FILE)
+
+# idem para um .c nosso (compila como C):
+oneourc:
+	@mkdir -p $(OUT)/one
+	$(CC) -std=gnu17 -O2 -g -fno-stack-protector -include $(REPO)/os_tipos/tipos_libc_shim.hpp -c -o $(OUT)/one/one.o $(REPO)/$(FILE)
+
+# idem para um .S nosso:
+oneours:
+	@mkdir -p $(OUT)/one
+	$(CC) -c -o $(OUT)/one/one.o $(REPO)/$(FILE)
 
 $(OBJ)/share/%.o: $(HS)/share/%.cpp
 	@mkdir -p $(dir $@)

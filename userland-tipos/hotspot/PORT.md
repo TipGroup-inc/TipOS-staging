@@ -66,8 +66,12 @@ checks e safepoints). **Isso é trabalho de kernel antes do JVM.**
   `os_cpu/tipos_x86`; `build.mk` com `one FILE=...`. Compilam limpos:
   `share/utilities/globalDefinitions.cpp`, `share/runtime/os.cpp`,
   `mutex.cpp`, `park.cpp` e `thread.cpp`.
-- **M2:** libc freestanding do TipOS (`tipos_libc.cpp`) sobre a ABI
-  nativa + `os_tipos.cpp` (pd_* e plataforma). Linkar `libjvm.a`.
+- **M2 (em andamento, 2026-12-12):** libc freestanding do TipOS
+  (`tipos_libc.cpp`, `tipos_libc_str.c`, `tipos_setjmp.S`) sobre a ABI
+  nativa + `os_tipos.cpp` (pd_*, tempo, park/event/monitor, OSThread).
+  Compilam limpos: `os_tipos.cpp`, `tipos_libc.cpp`, `tipos_libc_str.c`
+  e `tipos_setjmp.S`. Falta: threads reais (fork+handshake), math,
+  link stubs e linkar `libjvm.a`.
 - **M3:** pré-requisitos do kernel: sinais de verdade, futex com
   fila de espera, TLS nativo, clock nativo.
 - **M4:** linkar `libjvm.elf` num endereço baixo do userland e chamar
