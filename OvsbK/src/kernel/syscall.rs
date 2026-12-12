@@ -861,7 +861,7 @@ pub(crate) fn do_munmap(addr: usize, _len: usize) -> usize {
 /// Teto do heap (brk) por processo. 4 MB: o do_brk reserva o teto
 /// INTEIRO de uma vez na arena anon, e o heap do X precisa de mais
 /// de 2 MB (com 2 MB o st morria com BadAlloc no CreatePixmap).
-/// A arena anon tem 48 MB (0x05000000-0x08000000) e 7 processos
+/// A arena anon tem 36 MB (0x04400000-0x06800000) e 7 processos
 /// concorrentes no desktop reservam 28 MB — cabe com o pixmap do
 /// wallpaper (4 MB) + mmaps de fontes. (Ver anon.rs.)
 const BRK_MAX: usize = 4 * 1024 * 1024;

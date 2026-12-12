@@ -176,7 +176,7 @@ pub struct PCB {
     /// — do FvwmPager — em vez de 7). O execve traduz esses ponteiros
     /// p/ a stack do filho com esta base (ver translate_fork_stack_ptr).
     pub fork_parent_stack_base: usize,
-    /// Topo da stack de kernel propria do processo (arena 0x0E000000,
+    /// Topo da stack de kernel propria do processo (arena 0x0A000000,
     /// 8 KB). Cada processo user tem a sua: sem isso, dois processos
     /// user em syscall colidiriam na mesma TSS rsp0 (Fase 5).
     pub kernel_stack_top: usize,
@@ -242,19 +242,26 @@ pub struct PCB {
 }
 
 /// Arena de stacks de usuario (RAM, identity-mapped): 0x04000000,
-/// 64 KB por processo. Arena de stacks de kernel: 0x0E000000, 8 KB.
-/// (Era 0x07000000; mudada em 2026-12-04 p/ a arena anon crescer de
-/// 32 MB p/ 48 MB e cobrir 0x05000000-0x08000000. 0x0E000000 fica
-/// depois da imagem do kernel (~0x0C06....) e antes dos slots ET_DYN
-/// (0x10000000); 64 stacks cabem em 0x0E000000-0x0E080000.)
+/// 64 KB por processo.
 pub const USER_STACK_ARENA: usize = 0x0400_0000;
 pub const USER_STACK_ARENA_SIZE: usize = 0x10000;
-/// 16 MB de arena / 64 KB = 256 stacks simultâneas.
-const USER_STACK_SLOTS: usize = 0x0100_0000 / USER_STACK_ARENA_SIZE;
-pub const KERNEL_STACK_ARENA: usize = 0x0E00_0000;
+/// 4 MB de arena / 64 KB = 64 stacks simultâneas (slots são reusados
+/// no reap desde 2026-12-12; 64 concorrentes é folga, kyun~).
+const USER_STACK_SLOTS: usize = 0x0040_0000 / USER_STACK_ARENA_SIZE;
+/// Arena de stacks de kernel: 8 KB por processo, 64 slots.
+///
+/// Ficava em 0x0E000000 (224 MiB) "depois da imagem do kernel". Com o
+/// initramfs enxuto (2026-12-12) a imagem + bss + heap terminam antes de
+/// ~0x09B0_0000 e os 224 MiB viravam o piso REAL de RAM do sistema: em
+/// 208 MiB o kernel alocava stack de kernel em RAM inexistente e
+/// explodia com EXC ilegível. Agora fica em 0x0A000000 (160 MiB), logo
+/// acima do kernel, abaixo do piso. Se o kernel crescer, suba isso!
+pub const KERNEL_STACK_ARENA: usize = 0x0A00_0000;
 pub const KERNEL_STACK_ARENA_SIZE: usize = 0x2000;
 /// 512 KB de arena / 8 KB = 64 stacks simultâneas.
 const KERNEL_STACK_SLOTS: usize = 0x0008_0000 / KERNEL_STACK_ARENA_SIZE;
+/// Bytes reservados pela arena de stacks de kernel inteira.
+pub const KERNEL_STACK_ARENA_USED: usize = KERNEL_STACK_SLOTS * KERNEL_STACK_ARENA_SIZE;
 
 // Slots com reuso (2026-12-12): antes era bump puro e cada processo morto
 // deixava a stack presa; com fork/exec repetidos a arena acabava sem aviso.
@@ -1350,8 +1357,9 @@ pub unsafe fn scheduler() {
                     // nao-zero (o zeramento pode comecar abaixo da arena
                     // de stacks, na cauda da arena anon — o tamanho
                     // denuncia o escritor) e sobe do topo idem.
-                    let arena_lo = 0x0700_0000usize;
-                    let arena_hi = 0x0801_0000usize;
+                    // Limites da região de stacks de kernel (só p/ o dump).
+                    let arena_lo = KERNEL_STACK_ARENA;
+                    let arena_hi = KERNEL_STACK_ARENA + KERNEL_STACK_ARENA_USED;
                     let mut lo = top;
                     while lo > arena_lo {
                         if *(lo as *const usize).sub(1) != 0 {

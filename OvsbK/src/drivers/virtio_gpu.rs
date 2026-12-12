@@ -1504,7 +1504,7 @@ impl Drop for FlushGuard {
 /// scanout_flush usava locais na stack do chamador (Transfer2d no
 /// stack da syscall/tick_hook) e o TRANSFER travava sem completar.
 /// Hipotese: o dispositivo le o comando via DMA e o buffer na stack
-/// (arena 0x0E000000, trocada pelo scheduler durante o vq_wait) nao
+/// (arena 0x0A000000, trocada pelo scheduler durante o vq_wait) nao
 /// e visto de forma estavel. Com buffer estatico (BSS, endereco fixo)
 /// o DMA sempre le o comando certo. O try_lock (FLUSH_BUSY) serializa
 /// o acesso — so um contexto flusha por vez, entao o estatico e seguro.

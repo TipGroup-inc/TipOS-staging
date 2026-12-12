@@ -51,21 +51,10 @@ pub static FILES: &[InitFile] = &[
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/build/drm-test.elf")),
     },
     InitFile {
-        path: "/bin/egl-test",
-        // Fase 7: cliente EGL/GLES2 minimo (Mesa virgl estatico, 20 MB).
-        data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/build/egl-test")),
-    },
-    InitFile {
         path: "/bin/phdr-test",
         // Fase 7: diagnostico do dladdr/dl_iterate_phdr (o Mesa usa
         // build_id_find_nhdr_for_addr no virgl_disk_cache_create).
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/build/phdr-test")),
-    },
-    InitFile {
-        path: "/bin/xinfo",
-        // Diagnostico X11: lista a arvore de janelas e verifica o WM
-        // (openbox) — p/ investigar a falta de janela decorada.
-        data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/build/xinfo")),
     },
     InitFile {
         path: "/bin/socktest",
@@ -208,17 +197,6 @@ pub static FILES: &[InitFile] = &[
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/fonts/truetype/DejaVuSans-Bold.ttf")),
     },
     InitFile {
-        path: "/bin/openbox",
-        // Openbox REAL 3.6.1 (musl estatico, ET_EXEC, -no-pie, stripped,
-        // 7,6 MB), compilado fora em 2026-12-04 com a pilha do sysroot
-        // (libX11/libxcb/libXext/libXrender/libXinerama/libXcursor/
-        // libXft + pango 1.52.2 + cairo 1.18.4 + harfbuzz 8.5.0 +
-        // glib + libxml2, tudo estatico, sem LTO). Fonte:
-        // xorg-build/src/openbox-3.6.1/ (autotools, --disable-xrandr
-        // --disable-startup-notification --disable-session-management).
-        data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/build/openbox")),
-    },
-    InitFile {
         path: "/bin/fvwm",
         // fvwm REAL 2.6.9 (musl estatico, ET_EXEC, -no-pie, stripped,
         // 3,3 MB, base 0x32000000), compilado fora em 2026-12-04 com
@@ -353,21 +331,6 @@ pub static FILES: &[InitFile] = &[
         path: "/bin/xfocus",
         // Foco inicial do desktop (warp do ponteiro + XSetInputFocus).
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/build/xfocus")),
-    },
-    InitFile {
-        path: "/bin/xevtest",
-        // Diagnostico do teclado X (grab + imprime keycodes). Teste.
-        data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/build/xevtest")),
-    },
-    InitFile {
-        path: "/bin/xkeypty",
-        // Diagnostico: cliente X minimo p/ isolar a digitacao no st.
-        data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/build/xkeypty")),
-    },
-    InitFile {
-        path: "/bin/ximtest",
-        // Diagnostico do XIM (XOpenIM/XCreateIC). Teste.
-        data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/build/ximtest")),
     },
     InitFile {
         path: "/bin/ptyio",

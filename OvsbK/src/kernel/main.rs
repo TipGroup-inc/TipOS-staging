@@ -297,7 +297,7 @@ pub extern "C" fn kmain(_magic: u32, mb_info: u32) -> ! {
         // ELF (2026-12-12) os vaddr altos (FvwmPager termina em
         // ~0x354908e0) são mapeados para frames físicos baixos, então o
         // desktop cabe em ~240 MiB (medido). Abaixo disso quem não cabe
-        // é o GRUB, que precisa carregar o kernel (base 0x08000000 +
+        // é o GRUB, que precisa carregar o kernel (base 0x06800000 +
         // initramfs) na RAM: ele falha ANTES do kernel, sem mensagem na
         // serial. Avisa no serial pro caso ser útil.
         let ram_mib = multiboot_ram_mib(mb_info as usize);
@@ -309,14 +309,18 @@ pub extern "C" fn kmain(_magic: u32, mb_info: u32) -> ! {
             // do X (~8,6 MB) e 0x02000000 (antes do hello em 0x02100000).
             paging::set_ram_limit(ram_mib * 1024 * 1024);
             frames::add_region(he, process::KERNEL_STACK_ARENA);
+            frames::add_region(
+                process::KERNEL_STACK_ARENA + process::KERNEL_STACK_ARENA_USED,
+                paging::ram_limit(),
+            );
             frames::add_region(0x00A0_0000, 0x0200_0000);
             serial_write_str("Fase 4 ~ RAM: ");
             serial_write_num(ram_mib);
             serial_write_str(" MiB");
-            // ~240 MiB é o piso medido (232M nem o GRUB carrega; 240M
+            // ~184 MiB é o piso medido (176M nem o GRUB carrega; 184M
             // sobe o desktop inteiro). A tag não conta o primeiro MiB.
-            if ram_mib < 239 {
-                serial_write_str(" ~ POUCA! abaixo de ~240M o GRUB pode nao carregar o kernel, baka~ >_<\n");
+            if ram_mib < 180 {
+                serial_write_str(" ~ POUCA! abaixo de ~184M o GRUB pode nao carregar o kernel, baka~ >_<\n");
             } else {
                 serial_write_str(" ~ ok, cabe o desktop, kyun!\n");
             }
@@ -343,7 +347,7 @@ pub extern "C" fn kmain(_magic: u32, mb_info: u32) -> ! {
         process::set_current_pid((*test_p).pid);
         // Watchpoint de hardware (debug do crash xstart 2026-12-04):
         // vigia a base da stack de kernel do pid 5 (sessao, 3a fatia
-        // de 8 KB da arena 0x0E000000) — o corruptor zerou a stack
+        // de 8 KB da arena 0x0A000000) — o corruptor zerou a stack
         // inteira dela e a #DB vai revelar o RIP do escritor.
         process::arm_watchpoint(0x0E00_4000);
         process::enter_userland(test_p);

@@ -9,8 +9,8 @@
 //   - so PT_LOAD e carregado (filesz copiado, resto zerado = .bss);
 //   - p_vaddr precisa estar em RAM livre: >= 0x00400000 (binarios
 //     Linux nao-PIE carregam em 0x400000), < 0x40000000, fora do
-//     kernel (0x08000000..0x09000000) e fora das arenas
-//     (0x04000000..0x08000000: stacks de usuario, mmap, stacks de kernel);
+//     kernel (0x06800000..0x10000000) e fora das arenas
+//     (0x04000000..0x06800000: stacks, mmap, arena anonima);
 //   - `execve` REUTILIZA o PCB atual (mesmo pid, como no POSIX): o
 //     frame de interrupcao da syscall e reescrito para o entry point
 //     novo (ver syscall.rs `do_execve`);
@@ -83,11 +83,13 @@ fn vaddr_ok(va: u64) -> bool {
     // Binarios Linux nao-PIE carregam em 0x400000 (BusyBox musl
     // estatico); os ELFs do ORRA usam 0x02000000+. Abaixo de 4 MB
     // fica o legado/BIOS (0..1 MB) — nunca carregar la. Exclui as
-    // arenas (stacks/mmap 0x04000000..0x08000000) e o kernel.
+    // arenas (stacks de usuário 0x04000000 + arena anônima até
+    // 0x06800000) e a faixa do kernel/stacks/frames até 0x10000000
+    // (base do kernel em linker.ld = 0x06800000).
     va >= 0x0040_0000
         && va < 0x4000_0000
-        && !(0x0400_0000..0x0800_0000).contains(&va)
-        && !(0x0800_0000..0x0900_0000).contains(&va)
+        && !(0x0400_0000..0x0680_0000).contains(&va)
+        && !(0x0680_0000..0x1000_0000).contains(&va)
 }
 
 /// Carrega os segmentos PT_LOAD de `bytes` na memoria. Retorna
@@ -95,7 +97,7 @@ fn vaddr_ok(va: u64) -> bool {
 // Bases de carga p/ ELFs ET_DYN (PIE / shared object, ex.: ld-musl e
 // binarios dinamicos). ET_EXEC carrega no p_vaddr absoluto (base 0);
 // ET_DYN carrega em base + p_vaddr. Regioes livres no espaco user
-// (< 1 GB, acima do kernel 0x08000000..0x09000000 e das arenas).
+// (< 1 GB, acima do kernel 0x06800000..0x10000000 e das arenas).
 // Programa dinamico em 0x10000000, interpretador em 0x20000000.
 // Sem isso, o ld-musl (LOAD em vaddr 0) falhava o vaddr_ok e nenhum
 // binario dinamico (Xorg, Openbox dinamico, etc.) rodava.

@@ -19,7 +19,7 @@ desktop do TipOS.
 ### OvsbK — Kernel atual (Rust)
 - Boot por GRUB2 (Multiboot2): `boot.asm` entra em long mode com GDT
   própria e PML4 de identidade (1 GB, páginas de 2 MB), depois `kmain`
-- Memória: heap do kernel (free-list) + arena anônima de 48 MB para
+- Memória: heap do kernel (free-list) + arena anônima de 36 MB para
   `brk`/`mmap`/memfd, com refcount por processo e stacks em slots
   reaproveitáveis (ver `docs/init-e-memoria.md`)
 - Processos: PCB no heap, `fork`/`clone`/`execve`/`waitpid`, scheduler
@@ -36,7 +36,7 @@ desktop do TipOS.
   → st, mais FvwmIconMan/FvwmPager e xwallpaper
 - **Carregamento dinâmico de ELF**: os vaddr altos do userland são
   mapeados sob demanda para frames físicos baixos, então o desktop cabe
-  em ~240 MiB (medido; antes pedia 896). Padrão do `RUN_RAM` é 1024M.
+  em ~184 MiB (medido; antes pedia 896). Padrão do `RUN_RAM` é 1024M.
   Detalhes em `docs/desktop-requirements.md`.
 - **tipsh**: shell do TipOS (fork do shell do OvsbOs) que lê `/etc/init`
   no boot e orquestra a inicialização
@@ -73,7 +73,7 @@ qemu-system-x86_64 -cdrom TipOS.iso -drive file=disk.img,format=raw,index=0 -m 1
 > **Requisitos do desktop (RAM):** o userland do X/fvwm/st foi linkado em
 > endereços fixos altos (FvwmPager termina em ~0x354908e0), mas o kernel
 > mapeia isso dinamicamente para frames físicos baixos: o desktop roda
-> com **~240 MiB** (medido; abaixo disso o GRUB não carrega o kernel).
+> com **~184 MiB** (medido; abaixo disso o GRUB não carrega o kernel).
 > Use `-m 1024M` por conforto. O kernel avisa no serial
 > `Fase 4 ~ RAM: ... ~ POUCA!` abaixo do piso.
 > Diagnóstico completo em [`docs/desktop-requirements.md`](docs/desktop-requirements.md).

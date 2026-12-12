@@ -508,19 +508,10 @@ static void run_command(char *line) {
                 sys_execve_env("/bin/xfocus", argv, x_envp);
                 sys_exit(1);
             }
-            // TEMP-DBG (pty): xevtest listen na janela com foco, p/
-            // saber se o X entrega as teclas ao st. Espera 8 s p/ o
-            // xfocus terminar (ele e lento: round-trips no X) — se o
-            // xevtest ler o foco antes, ele ouve a janela errada
-            // (0x20001a, a do fvwm) e nao ve tecla nenhuma. Remover
-            // depois.
-            sleep_yield(8000);
-            pid = sys_fork();
-            if (pid == 0) {
-                char *argv[] = { "/bin/xevtest", "listen", "45", NULL };
-                sys_execve_env("/bin/xevtest", argv, x_envp);
-                sys_exit(1);
-            }
+            // O xevtest de depuracao do pty saiu do boot (2026-12-12):
+            // ele ocupava um processo e 45 s de janela só p/ diagnóstico,
+            // e o binário saiu do initramfs pra enxugar. Se precisar de
+            // novo, compile no OvsbOs e chame na mão.
             sys_exit(0); // sessao sai; X/fvwm/st ficam orfaos
         }
         int status = 0;
