@@ -153,7 +153,10 @@ pub unsafe fn init() {
         isr_stub_31 as *const () as usize,
     ];
     for (i, addr) in stubs.iter().enumerate() {
-        IDT[i] = make_entry(*addr, 0);
+        // #BP(3)/#OF(4)/#BR(5) com DPL=3: o userland dispara int3/int0/int5
+        // (igual ao Linux). Sem isso o int3 do sigtest virava #GP.
+        let dpl = if i == 3 || i == 4 || i == 5 { 3 } else { 0 };
+        IDT[i] = make_entry(*addr, dpl);
     }
 
     // Vetor 0x80: syscall via int 0x80, DPL=3 p/ Ring 3 disparar.

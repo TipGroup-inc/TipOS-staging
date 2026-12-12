@@ -88,6 +88,12 @@ pub static FILES: &[InitFile] = &[
         data: include_bytes!(env!("TIPOS_INIT")),
     },
     InitFile {
+        // Teste da entrega de sinais do kernel (SIGTRAP/SIGSEGV com
+        // handler no user). Fonte: userland-tipos/tests/sigtest.c.
+        path: "/bin/sigtest",
+        data: include_bytes!(env!("TIPOS_SIGTEST")),
+    },
+    InitFile {
         path: "/bin/x11",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/build/x11.elf")),
     },

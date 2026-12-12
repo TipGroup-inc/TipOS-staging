@@ -272,6 +272,22 @@ pub fn map_4k(va: usize, pa: usize) -> bool {
     true
 }
 
+/// Desmapeia uma página de 4 KB (Present=0). Divide o bloco de 2 MB se
+/// preciso (o resto continua identidade). Usado p/ fechar a página 0:
+/// o identity map do bootstrap cobre 0..1 GB, então deref de NULL não
+/// faultava — o null check do HotSpot (e qualquer bug de ponteiro nulo)
+/// precisa de SIGSEGV, não de escrever no IVT da BIOS, baka~ >_<
+pub fn unmap_4k(va: usize) {
+    let pt = ensure_pt(va);
+    if pt.is_null() {
+        return;
+    }
+    unsafe {
+        *pt.add((va >> 12) & 0x1FF) = 0;
+    }
+    invlpg(va);
+}
+
 /// Garante que `[va, va+len)` seja acessível. Abaixo do limite de RAM o
 /// mapeamento identidade já cobre; acima, aloca frames físicos e mapeia.
 /// É o que permite carregar ELF em `0x35000000` com 230 MB de RAM.

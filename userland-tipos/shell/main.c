@@ -336,6 +336,12 @@ static void run_command(char *line) {
     } else if (streq(line, "mouse")) {
         print("mouse: use o servidor X (x11) para ver o cursor; o kernel ja o move\n");
         fb_print("mouse: use o servidor X (x11)\n");
+    } else if (streq(line, "sigtest")) {
+        // Teste da entrega de sinais do kernel (SIGTRAP/SIGSEGV).
+        char *argv[] = { "/bin/sigtest", NULL };
+        long r = sys_execve("/bin/sigtest", argv);
+        print("execve /bin/sigtest falhou\n");
+        (void)r;
     } else if (streq(line, "hello")) {
         char *argv[] = { "/bin/hello", NULL };
         long r = sys_execve("/bin/hello", argv);

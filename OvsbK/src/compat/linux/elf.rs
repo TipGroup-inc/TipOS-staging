@@ -508,6 +508,16 @@ pub fn spawn_elf(path: &str, argv: &[&[u8]]) -> usize {
         (*pcb).brk_base = (loaded.brk_base + 4095) & !4095;
         (*pcb).brk_end = (*pcb).brk_base;
         (*pcb).dyn_base = loaded.dyn_base;
+        // execve reseta os handlers de sinal (Linux): os tratados
+        // voltam ao default; SIG_IGN continua ignorado. A mascara de
+        // bloqueio permanece.
+        for i in 0..32 {
+            if (*pcb).sig_handler[i] != 1 {
+                (*pcb).sig_handler[i] = 0;
+            }
+            (*pcb).sig_flags[i] = 0;
+            (*pcb).sig_restorer[i] = 0;
+        }
         (*pcb).pid
     }
 }

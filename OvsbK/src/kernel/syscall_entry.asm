@@ -39,6 +39,10 @@ extern linux_user_rflags
 extern linux_execve_pending
 extern linux_execve_rip
 extern linux_execve_rsp
+extern linux_sigreturn_pending
+extern linux_sig_rip
+extern linux_sig_rsp
+extern linux_sig_rflags
 extern irq_dispatch
 
 ; --- stubs por vetor (0..31) ---
@@ -322,6 +326,16 @@ linux_syscall_entry:
     pop rdx                         ; RSP do usuario (temporario)
     pop r11                         ; RFLAGS do usuario
     pop rcx                         ; RIP do usuario
+    ; sigreturn (Linux): o rt_sigreturn restaurou os GPRs em linux_frame
+    ; e deixou o alvo em linux_sig_*; usa ele no lugar do contexto salvo
+    ; na entrada (mesma ideia do execve acima).
+    cmp qword [rel linux_sigreturn_pending], 0
+    je .Lnosig
+    mov qword [rel linux_sigreturn_pending], 0
+    mov rcx, [rel linux_sig_rip]
+    mov rdx, [rel linux_sig_rsp]
+    mov r11, [rel linux_sig_rflags]
+.Lnosig:
     ; Restaura os registradores do usuario salvos no linux_frame.
     ; A ABI Linux exige que o kernel preserve todos os regs exceto
     ; rax (retorno), rcx e r11 (sobrescritos pelo `syscall`). O

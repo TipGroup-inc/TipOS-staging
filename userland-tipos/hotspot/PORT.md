@@ -47,7 +47,7 @@ kernel):
 
 | Precisa | Hoje no TipOS |
 |---|---|
-| entrega de sinais (SIGSEGV/SIGBUS/SIGILL p/ safepoints e null checks) | `rt_sigaction` aceito, **sinal nunca entregue** (só na camada Linux) |
+| entrega de sinais (SIGSEGV/SIGBUS/SIGILL p/ safepoints e null checks) | **feito (2026-12-12)**: exceções do ring 3 entregam SIGSEGV/SIGTRAP/SIGILL/SIGFPE/SIGBUS se houver handler; `sigaction`/`sigreturn` nativos (32/33) + `rt_sigaction`/`rt_sigprocmask`/`rt_sigreturn` na camada Linux; página 0 desmapeada. Falta: fila de sinais pendentes, SA_SIGINFO, sinais enviados por `kill` |
 | futex com espera de verdade | WAIT faz polling com `scheduler()` (funciona, mas queima CPU) |
 | TLS: setar FS.base pela ABI nativa | só existe na camada Linux (`arch_prctl`) |
 | clock_gettime / nanosleep nativos | só na camada Linux |

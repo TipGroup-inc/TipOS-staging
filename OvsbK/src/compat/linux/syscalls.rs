@@ -2015,6 +2015,29 @@ fn do_select_linux(
     count as u64
 }
 
+/// rt_sigreturn (caminho `syscall`): restaura o contexto salvo no frame de
+/// sinal e faz o stub do sysret voltar pro contexto interrompido. Devolve o
+/// RAX salvo (vira o rax do sysret).
+fn do_sigreturn_linux() -> u64 {
+    let rsp = crate::syscall::linux_user_rsp();
+    if !syscall::user_range_ok(rsp, crate::process::SIG_CTX_WORDS * 8) {
+        return errno(-14);
+    }
+    unsafe {
+        let ctx = rsp as *const usize;
+        let lf = star::linux_frame.as_mut_ptr();
+        for i in 0..15 {
+            *lf.add(i) = *ctx.add(i);
+        }
+        star::set_sigreturn_target(*ctx.add(15), *ctx.add(18), *ctx.add(17));
+        let pcb = process::current_pcb_pub();
+        if !pcb.is_null() {
+            (*pcb).sig_blocked = *ctx.add(20);
+        }
+        *ctx.add(14) as u64
+    }
+}
+
 // --- processos: fork/clone/execve (Linux) ---
 
 /// fork/clone/vfork pelo caminho `syscall`: usa o frame salvo pelo
@@ -2621,22 +2644,42 @@ pub fn linux_syscall_dispatch(
         11 => syscall::do_munmap(a1, a2) as u64,
         12 => syscall::do_brk(a1) as u64,
         13 => {
-            // rt_sigaction(signum, act, oldact, sigsetsize).
+            // rt_sigaction(signum, act, oldact, sigsetsize). Agora guarda
+            // de verdade: o kernel entrega sinais de excecao (2026-12-12).
             if a4 != 8 {
                 return errno(-22);
             }
-            if a3 != 0 {
-                if !syscall::user_range_ok(a3, 32) {
-                    return errno(-14);
+            syscall::do_sigaction(a1, a2, a3) as u64
+        }
+        14 => {
+            // rt_sigprocmask(how, set, oldset, sigsetsize).
+            if a4 != 8 {
+                return errno(-22);
+            }
+            let pcb = unsafe { process::current_pcb_pub() };
+            if pcb.is_null() {
+                return errno(-9);
+            }
+            unsafe {
+                if a3 != 0 {
+                    if !syscall::user_range_ok(a3, 8) {
+                        return errno(-14);
+                    }
+                    *(a3 as *mut u64) = (*pcb).sig_blocked as u64;
                 }
-                for i in 0..32 {
-                    w8(a3, i, 0);
+                if a2 != 0 {
+                    if !syscall::user_range_ok(a2, 8) {
+                        return errno(-14);
+                    }
+                    let mask = *(a2 as *const u64) as usize;
+                    if process::sig_mask(a1, mask) == usize::MAX {
+                        return errno(-22);
+                    }
                 }
             }
             0
         }
-        14 => 0, // rt_sigprocmask: sem sinais
-        15 => 0, // rt_sigreturn
+        15 => do_sigreturn_linux(),
         16 => do_ioctl_linux(a1, a2, a3),
         17 => do_pread_pwrite(a1, a2, a3, a4, false),
         18 => do_pread_pwrite(a1, a2, a3, a4, true),

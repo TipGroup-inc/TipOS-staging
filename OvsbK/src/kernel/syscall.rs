@@ -40,6 +40,13 @@ pub const SYS_LSEEK: usize = 30;
 /// [bump usado, bytes em blocos usados, entradas usadas]. O tipsh
 /// mostra com o comando `mem` (gerenciamento de memória, kyun~).
 pub const SYS_MEMINFO: usize = 31;
+/// sigaction(signum, act, oldact): instala/consulta handler. O struct
+/// segue o layout Linux x86-64 (32 bytes): handler@0, flags@8,
+/// restorer@16, mascara@24.
+pub const SYS_SIGACTION: usize = 32;
+/// sigreturn: chamada pelo restorer do handler para voltar ao contexto
+/// interrompido (o contexto está na stack do usuário, em RSP).
+pub const SYS_SIGRETURN: usize = 33;
 
 pub const SYS_EXIT: usize = 1;
 pub const SYS_WRITE: usize = 2;
@@ -81,6 +88,90 @@ pub struct Frame {
     pub rcx: usize,
     pub rax: usize,
     pub vector: usize,
+}
+
+/// sigaction(signum, act, oldact): instala ou consulta o handler de um
+/// sinal. Struct de 32 bytes no layout Linux x86-64: handler@0,
+/// flags@8, restorer@16, mascara@24. Vale para a ABI nativa e para a
+/// camada Linux (mesma tabela no PCB).
+pub(crate) fn do_sigaction(signum: usize, act: usize, oldact: usize) -> usize {
+    if signum == 0 || signum >= 32 {
+        return errno(-22); // EINVAL
+    }
+    if signum == 9 || signum == 19 {
+        return errno(-22); // SIGKILL/SIGSTOP nao tem handler
+    }
+    let pcb = unsafe { process::current_pcb_pub() };
+    if pcb.is_null() {
+        return errno(-9);
+    }
+    unsafe {
+        if oldact != 0 {
+            if !user_range_ok(oldact, 32) {
+                return errno(-14);
+            }
+            let o = oldact as *mut usize;
+            o.write((*pcb).sig_handler[signum]);
+            o.add(1).write((*pcb).sig_flags[signum] as usize);
+            o.add(2).write((*pcb).sig_restorer[signum]);
+            o.add(3).write((*pcb).sig_blocked);
+        }
+        if act != 0 {
+            if !user_range_ok(act, 32) {
+                return errno(-14);
+            }
+            let a = act as *const usize;
+            (*pcb).sig_handler[signum] = a.read();
+            (*pcb).sig_flags[signum] = a.add(1).read() as u32;
+            (*pcb).sig_restorer[signum] = a.add(2).read();
+        }
+    }
+    0
+}
+
+/// sigreturn (ABI nativa): o restorer do handler chamou int 0x80 com
+/// rax=33; o contexto interrompido está na stack do usuário (RSP do
+/// frame da syscall). Devolve os GPRs pro frame e o RIP/RSP/RFLAGS pro
+/// iretq. Retorna o RAX salvo (o dispatcher grava em f.rax).
+pub(crate) fn do_sigreturn(frame: *mut Frame) -> usize {
+    let base = frame as *mut usize;
+    let rsp = unsafe { *base.add(19) };
+    if !user_range_ok(rsp, process::SIG_CTX_WORDS * 8) {
+        return errno(-14);
+    }
+    unsafe {
+        let ctx = rsp as *const usize;
+        (*frame).r15 = ctx.read();
+        (*frame).r14 = ctx.add(1).read();
+        (*frame).r13 = ctx.add(2).read();
+        (*frame).r12 = ctx.add(3).read();
+        (*frame).r11 = ctx.add(4).read();
+        (*frame).r10 = ctx.add(5).read();
+        (*frame).r9 = ctx.add(6).read();
+        (*frame).r8 = ctx.add(7).read();
+        (*frame).rdi = ctx.add(8).read();
+        (*frame).rsi = ctx.add(9).read();
+        (*frame).rbp = ctx.add(10).read();
+        (*frame).rbx = ctx.add(11).read();
+        (*frame).rdx = ctx.add(12).read();
+        (*frame).rcx = ctx.add(13).read();
+        (*frame).rax = ctx.add(14).read();
+        set_ret_ctx(
+            frame,
+            [
+                ctx.add(15).read(),
+                ctx.add(16).read(),
+                ctx.add(17).read(),
+                ctx.add(18).read(),
+                ctx.add(19).read(),
+            ],
+        );
+        let pcb = process::current_pcb_pub();
+        if !pcb.is_null() {
+            (*pcb).sig_blocked = ctx.add(20).read();
+        }
+        ctx.add(14).read()
+    }
 }
 
 /// meminfo(ptr): escreve [bump, used, entries] da arena no buffer do
@@ -1687,6 +1778,8 @@ pub extern "C" fn syscall_dispatch(frame: *mut Frame) {
         SYS_PIPE => do_pipe(f.rdi),
         SYS_LSEEK => do_lseek(f.rdi, f.rsi, f.rdx),
         SYS_MEMINFO => do_meminfo(f.rdi),
+        SYS_SIGACTION => do_sigaction(f.rdi, f.rsi, f.rdx),
+        SYS_SIGRETURN => do_sigreturn(frame),
         _ => errno(-38), // -ENOSYS
     };
     f.rax = result;
@@ -1707,6 +1800,12 @@ pub extern "C" fn irq_dispatch(frame: *mut Frame) {
 #[no_mangle]
 pub extern "C" fn isr_default(frame: *mut Frame) {
     let vec = unsafe { (*frame).vector };
+    // Sinais (2026-12-12): exceção vinda do ring 3 com handler
+    // instalado vira entrega de sinal (SIGSEGV etc.) em vez de dump +
+    // halt. O handler roda no user e volta por sigreturn.
+    if unsafe { process::deliver_signal(frame, vec) } {
+        return;
+    }
     // Watchpoint de hardware (DR0): vec 1 = #DB. Imprime o DR6 (qual
     // breakpoint disparou) e o RIP — o RIP e a instrucao DEPOIS da
     // escrita que bateu no watchpoint (o escritor e identificado por

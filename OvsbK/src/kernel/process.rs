@@ -195,6 +195,16 @@ pub struct PCB {
     /// ms do último switch-in (0 = nunca rodou). Serve pro quantum e
     /// pro envelhecimento das filas.
     pub last_run_ms: u64,
+    /// Ação por sinal (2026-12-12): 0 = default, 1 = ignorar, outro =
+    /// endereço do handler no user. Indexado pelo número do sinal
+    /// (0..31, 0 não usado).
+    pub sig_handler: [usize; 32],
+    /// Flags por sinal (SA_SIGINFO etc.) e restorer (endereço do stub
+    /// que o handler retorna; ele chama sigreturn).
+    pub sig_flags: [u32; 32],
+    pub sig_restorer: [usize; 32],
+    /// Máscara de sinais bloqueados (bit 0 = sinal 1). usize = u64 aqui.
+    pub sig_blocked: usize,
     /// Base do slot ET_DYN do processo (0 = ET_EXEC ou nativo, sem
     /// slot). Compartilhado no fork (+1 ref), liberado no exit e no
     /// execve (apos carregar a imagem nova). Ver elf.rs (slots).
@@ -934,6 +944,12 @@ pub unsafe fn fork_current(
     // O filho herda os blocos da arena do pai (brk/mmap): +1 ref em cada
     // para o exit de um não liberar a memória do outro, baka~ >_<
     mem_inherit(child, parent);
+    // Sinais: o fork herda handlers e máscara; o execve reseta os
+    // handlers (default), como no Linux.
+    (*child).sig_handler = (*parent).sig_handler;
+    (*child).sig_flags = (*parent).sig_flags;
+    (*child).sig_restorer = (*parent).sig_restorer;
+    (*child).sig_blocked = (*parent).sig_blocked;
     // Slot ET_DYN: o filho compartilha a imagem do pai (+1 ref).
     // Sem isso, o exit do filho liberaria o slot do pai e o proximo
     // ET_DYN sobrescreveria o pai vivo. O execve do filho libera a
@@ -1237,6 +1253,131 @@ const SCHED_AGING_MS: u64 = 1000;
 
 fn sched_slice_ms(prio: u8) -> u64 {
     10 << core::cmp::min(prio, SCHED_LEVELS - 1) as u32
+}
+
+// --- sinais (2026-12-12) ---
+//
+// O kernel entrega sinais de excecao (SIGSEGV etc.) a processos de ring 3
+// que instalaram handler. O frame de sinal fica na stack do usuario:
+//
+//   [fp]      restorer      (retorno do handler -> chama sigreturn)
+//   [fp+8]    15 GPRs (ordem do Frame)
+//   [fp+104]  RIP interrompido
+//   [fp+112]  CS
+//   [fp+120]  RFLAGS
+//   [fp+128]  RSP
+//   [fp+136]  SS
+//   [fp+144]  mascara de bloqueio antiga
+//
+// O handler roda como uma chamada normal (rsp % 16 == 8) e o restorer
+// pede a volta do contexto (SYS_SIGRETURN / rt_sigreturn Linux).
+
+/// Qwords do contexto salvo no frame de sinal (sem o restorer).
+pub const SIG_CTX_WORDS: usize = 21;
+
+/// Vetor de excecao → sinal POSIX (0 = nao entrega).
+pub fn exception_signal(vec: usize) -> usize {
+    match vec {
+        0 => 8,   // #DE -> SIGFPE
+        1 => 5,   // #DB -> SIGTRAP
+        3 => 5,   // #BP -> SIGTRAP
+        4 => 5,   // #OF -> SIGTRAP (aprox.)
+        6 => 4,   // #UD -> SIGILL
+        13 => 11, // #GP -> SIGSEGV
+        14 => 11, // #PF -> SIGSEGV
+        16 => 8,  // #MF -> SIGFPE
+        17 => 7,  // #AC -> SIGBUS
+        19 => 8,  // #XM -> SIGFPE
+        _ => 0,
+    }
+}
+
+/// Entrega o sinal da exceção `vec` ao processo atual se houver handler
+/// instalado e o fault veio do ring 3. Reescreve o frame de exceção para
+/// o iretq cair no handler. Retorna true se entregou.
+pub unsafe fn deliver_signal(frame: *mut crate::syscall::Frame, vec: usize) -> bool {
+    let signum = exception_signal(vec);
+    let pcb = current_pcb();
+    if pcb.is_null() || frame.is_null() || signum == 0 || signum >= 32 {
+        return false;
+    }
+    let h = (*pcb).sig_handler[signum];
+    if h == 0 || h == 1 {
+        return false; // default/ignorar: segue pro dump
+    }
+    if !crate::syscall::user_range_ok(h, 1) {
+        return false;
+    }
+    let bit = 1usize << (signum - 1);
+    if (*pcb).sig_blocked & bit != 0 {
+        return false; // bloqueado: fica pendente (sem fila por ora)
+    }
+    // Exceções com código de erro da CPU empurram 1 qword a mais antes do
+    // RIP (ver isr_common_err em syscall_entry.asm): o frame da CPU começa
+    // em base+16 com o error code e o RIP em base+17.
+    let has_err = matches!(vec, 8 | 10 | 11 | 12 | 13 | 14 | 17);
+    let base = frame as *mut usize;
+    let o = 16 + if has_err { 1 } else { 0 };
+    let cs = *base.add(o + 1);
+    if cs & 3 != 3 {
+        return false; // fault no kernel: nunca entrega
+    }
+    let rsp = *base.add(o + 3);
+    let total = (1 + SIG_CTX_WORDS) * 8;
+    if rsp < total + 64 {
+        return false;
+    }
+    // Alinha como chamada de funcao: no handler, rsp % 16 == 8.
+    let fp = ((rsp - total) & !15usize) - 8;
+    if !crate::syscall::user_range_ok(fp, total) {
+        return false;
+    }
+    let out = fp as *mut usize;
+    out.write((*pcb).sig_restorer[signum]);
+    let ctx = out.add(1);
+    let gprs = [
+        (*frame).r15, (*frame).r14, (*frame).r13, (*frame).r12, (*frame).r11,
+        (*frame).r10, (*frame).r9, (*frame).r8, (*frame).rdi, (*frame).rsi,
+        (*frame).rbp, (*frame).rbx, (*frame).rdx, (*frame).rcx, (*frame).rax,
+    ];
+    for (i, v) in gprs.iter().enumerate() {
+        ctx.add(i).write(*v);
+    }
+    ctx.add(15).write(*base.add(o)); // RIP interrompido
+    ctx.add(16).write(*base.add(o + 1)); // CS
+    ctx.add(17).write(*base.add(o + 2)); // RFLAGS
+    ctx.add(18).write(*base.add(o + 3)); // RSP
+    ctx.add(19).write(*base.add(o + 4)); // SS
+    ctx.add(20).write((*pcb).sig_blocked);
+    (*pcb).sig_blocked |= bit; // bloqueia durante o handler
+    // Handler: RDI = sinal; RSI/RDX zerados (sem SA_SIGINFO por ora).
+    (*frame).rdi = signum;
+    (*frame).rsi = 0;
+    (*frame).rdx = 0;
+    *base.add(o) = h;
+    *base.add(o + 1) = 0x1B;
+    *base.add(o + 2) |= 0x200; // RFLAGS com IF ligado
+    *base.add(o + 3) = fp;
+    *base.add(o + 4) = 0x23;
+    true
+}
+
+/// Ajusta a mascara de sinais bloqueados (rt_sigprocmask). `how`:
+/// 0 = BLOQUEAR, 1 = DESBLOQUEAR, 2 = DEFINIR. Retorna a mascara antiga,
+/// ou usize::MAX se `how` for invalido.
+pub unsafe fn sig_mask(how: usize, mask: usize) -> usize {
+    let pcb = current_pcb();
+    if pcb.is_null() {
+        return usize::MAX;
+    }
+    let old = (*pcb).sig_blocked;
+    (*pcb).sig_blocked = match how {
+        0 => old | mask,
+        1 => old & !mask,
+        2 => mask,
+        _ => return usize::MAX,
+    };
+    old
 }
 
 pub unsafe fn scheduler() {

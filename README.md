@@ -126,8 +126,8 @@ rax=nº, rdi=a1, rsi=a2, rdx=a3, r10=a4, r8=a5, r9=a6. Retorno em rax.
 | 12 | connect | 29 | pipe |
 | 13 | poll | 30 | lseek |
 | 14 | memfd_create | 31 | meminfo |
-| 15 | unlink | | |
-| 16 | munmap | | |
+| 15 | unlink | 32 | sigaction |
+| 16 | munmap | 33 | sigreturn |
 
 Além delas, a camada de compatibilidade atende a ABI Linux x86-64
 completa usada pelo musl (via instrução `syscall`).

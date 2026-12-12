@@ -228,6 +228,14 @@ pub extern "C" fn kmain(_magic: u32, mb_info: u32) -> ! {
 
     memory::GLOBAL_ALLOCATOR.init(hs, he);
 
+    // Fecha os primeiros 64 KB do espaço de endereço: o identity map do
+    // bootstrap cobre 0..1 GB, então escrever em NULL não faultava (ia
+    // pro IVT da BIOS). O HotSpot usa null checks (SIGSEGV) e qualquer
+    // deref de ponteiro nulo deve morrer, kyun~ <3
+    for va in (0..0x1_0000).step_by(0x1000) {
+        paging::unmap_4k(va);
+    }
+
     // Teste básico do alocador (Box). A memória é devolvida à lista livre
     // quando `x` sai do escopo (seu destrutor roda; o `Box` não tem).
     let x: usize = Box::into_raw(Box::new(42)) as usize;
