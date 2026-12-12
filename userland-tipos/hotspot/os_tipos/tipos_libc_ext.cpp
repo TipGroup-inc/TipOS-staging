@@ -152,14 +152,54 @@ extern "C" int poll(struct pollfd* fds, nfds_t nfds, int timeout) {
   return (int)tipos_abi::syscall3(13 /* poll */, (long)fds, (long)nfds, timeout);
 }
 extern "C" int stat(const char* path, struct stat* sbuf) {
-  (void)path;
+  // Sem stat na ABI nativa: aproxima tentando abrir o caminho (o VFS
+  // decide se existe). Tamanho/tipo ficam zerados + modo regular.
   if (sbuf != nullptr) memset(sbuf, 0, sizeof(*sbuf));
-  return -1; // sem stat na ABI nativa ainda
+  long fd = tipos_abi::open(path);
+  if (fd < 0) return -1;
+  tipos_abi::close(fd);
+  if (sbuf != nullptr) sbuf->st_mode = 0100644;
+  return 0;
+}
+extern "C" void* mmap(void* addr, size_t len, int prot, int flags, int fd, off_t off) {
+  return reinterpret_cast<void*>(tipos_abi::mmap(addr, len, prot, flags, fd, (long)off));
+}
+extern "C" int munmap(void* addr, size_t len) {
+  return (int)tipos_abi::munmap(addr, len);
+}
+extern "C" ssize_t pread(int fd, void* buf, size_t n, off_t off) {
+  long old = tipos_abi::lseek(fd, 0, 1);
+  tipos_abi::lseek(fd, (long)off, 0);
+  long r = tipos_abi::read(fd, buf, n);
+  tipos_abi::lseek(fd, old, 0);
+  return r;
+}
+extern "C" off_t lseek(int fd, off_t off, int whence) {
+  return (off_t)tipos_abi::lseek(fd, (long)off, whence);
+}
+extern "C" int __xpg_strerror_r(int err, char* buf, size_t n) {
+  const char* s = "TipOS error";
+  size_t i = 0;
+  while (s[i] && i + 1 < n) { buf[i] = s[i]; i++; }
+  if (n) buf[i] = 0;
+  (void)err;
+  return 0;
 }
 extern "C" int fcntl(int fd, int cmd, ...) { (void)fd; (void)cmd; return 0; }
 extern "C" int unlink(const char* path) { return (int)tipos_abi::syscall3(15, (long)path, 0, 0); }
 extern "C" int remove(const char* path) { return unlink(path); }
 extern "C" int rename(const char* a, const char* b) { (void)a; (void)b; return -1; }
+extern "C" char* realpath(const char* path, char* out) {
+  // Sem symlinks/FS real: copia o caminho (nao resolve nada).
+  if (path == nullptr) return nullptr;
+  if (out == nullptr) {
+    size_t n = strlen(path) + 1;
+    out = static_cast<char*>(malloc(n));
+    if (out == nullptr) return nullptr;
+  }
+  strcpy(out, path);
+  return out;
+}
 extern "C" DIR* opendir(const char* name) { (void)name; return nullptr; }
 extern "C" int closedir(DIR* d) { (void)d; return 0; }
 
@@ -288,6 +328,7 @@ extern "C" void* __memset_chk(void* d, int c, size_t n, size_t dl) { (void)dl; r
 extern "C" char* __strcat_chk(char* d, const char* s, size_t dl) { (void)dl; return strcat(d, s); }
 extern "C" char* __strncat_chk(char* d, const char* s, size_t n, size_t dl) { (void)dl; return strncat(d, s, n); }
 extern "C" char* __strncpy_chk(char* d, const char* s, size_t n, size_t dl) { (void)dl; return strncpy(d, s, n); }
+extern "C" char* __strcpy_chk(char* d, const char* s, size_t dl) { (void)dl; return strcpy(d, s); }
 extern "C" int __printf_chk(int flag, const char* fmt, ...) {
   (void)flag;
   va_list ap;

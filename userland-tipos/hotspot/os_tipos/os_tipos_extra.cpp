@@ -170,14 +170,68 @@ void os::numa_make_local(char* addr, size_t bytes, int lgrp_hint) { (void)addr; 
 // ---------------------------------------------------------------------------
 // dll / símbolos
 // ---------------------------------------------------------------------------
+// Bibliotecas "embutidas": no link estático o java.base já está dentro do
+// libjvm, então o dll_load devolve um handle simbólico e o dll_lookup acha
+// o símbolo por nome (mesma ideia do BataraOS).
+extern "C" {
+void JIMAGE_Open();
+void JIMAGE_Close();
+void JIMAGE_FindResource();
+void JIMAGE_GetResource();
+void ZIP_Open();
+void ZIP_Close();
+void ZIP_FindEntry();
+void ZIP_FreeEntry();
+void ZIP_ReadEntry();
+void ZIP_CRC32();
+void ZIP_GZip_Fully();
+void ZIP_GZip_InitParams();
+void JDK_Canonicalize();
+}
+
 void* os::dll_load(const char* name, char* ebuf, int ebuflen) {
-  (void)name;
   if (ebuf != nullptr && ebuflen > 0) ebuf[0] = '\0';
+  if (name != nullptr) {
+    if (strstr(name, "libjimage")) return reinterpret_cast<void*>(1);
+    if (strstr(name, "libzip")) return reinterpret_cast<void*>(2);
+    if (strstr(name, "libjava")) return reinterpret_cast<void*>(3);
+  }
   return nullptr;
 }
 void os::dll_unload(void* lib) { (void)lib; }
-void* os::dll_lookup(void* handle, const char* name) { (void)handle; (void)name; return nullptr; }
-void* os::lookup_function(const char* name) { (void)name; return nullptr; }
+void* os::lookup_function(const char* name) {
+  if (name != nullptr && strcmp(name, "JDK_Canonicalize") == 0) {
+    return reinterpret_cast<void*>(JDK_Canonicalize);
+  }
+  return nullptr;
+}
+extern "C" void* dlsym(void* handle, const char* name) { return os::dll_lookup(handle, name); }
+extern "C" void* dlopen(const char* name, int flags) {
+  (void)flags;
+  return os::dll_load(name, nullptr, 0);
+}
+void* os::dll_lookup(void* handle, const char* name) {
+  if (handle == reinterpret_cast<void*>(1)) {
+    if (strcmp(name, "JIMAGE_Open") == 0) return reinterpret_cast<void*>(JIMAGE_Open);
+    if (strcmp(name, "JIMAGE_Close") == 0) return reinterpret_cast<void*>(JIMAGE_Close);
+    if (strcmp(name, "JIMAGE_FindResource") == 0) return reinterpret_cast<void*>(JIMAGE_FindResource);
+    if (strcmp(name, "JIMAGE_GetResource") == 0) return reinterpret_cast<void*>(JIMAGE_GetResource);
+  }
+  if (handle == reinterpret_cast<void*>(2)) {
+    if (strcmp(name, "ZIP_Open") == 0) return reinterpret_cast<void*>(ZIP_Open);
+    if (strcmp(name, "ZIP_Close") == 0) return reinterpret_cast<void*>(ZIP_Close);
+    if (strcmp(name, "ZIP_FindEntry") == 0) return reinterpret_cast<void*>(ZIP_FindEntry);
+    if (strcmp(name, "ZIP_FreeEntry") == 0) return reinterpret_cast<void*>(ZIP_FreeEntry);
+    if (strcmp(name, "ZIP_ReadEntry") == 0) return reinterpret_cast<void*>(ZIP_ReadEntry);
+    if (strcmp(name, "ZIP_CRC32") == 0) return reinterpret_cast<void*>(ZIP_CRC32);
+    if (strcmp(name, "ZIP_GZip_Fully") == 0) return reinterpret_cast<void*>(ZIP_GZip_Fully);
+    if (strcmp(name, "ZIP_GZip_InitParams") == 0) return reinterpret_cast<void*>(ZIP_GZip_InitParams);
+  }
+  if (handle == reinterpret_cast<void*>(3)) {
+    return os::lookup_function(name);
+  }
+  return nullptr;
+}
 void os::print_dll_info(outputStream* st) { st->print_cr("  (sem dlls no TipOS)"); }
 bool os::dll_address_to_library_name(address addr, char* buf, int buflen, int* offset) {
   (void)addr;

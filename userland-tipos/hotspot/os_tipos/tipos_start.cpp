@@ -11,6 +11,8 @@
 
 #include "tipos_abi.hpp"
 
+extern "C" jint JNI_OnLoad_libjava(JavaVM* vm, void* reserved);
+
 namespace {
 
 // auxv do Linux/TipOS
@@ -115,6 +117,7 @@ extern "C" void tipos_start_c(unsigned long* sp) {
   opts[n++].optionString = const_cast<char*>("-Xmx64m");
   opts[n++].optionString = const_cast<char*>("-XX:+UseSerialGC");
   opts[n++].optionString = const_cast<char*>("-Xcomp");
+  opts[n++].optionString = const_cast<char*>("-XX:+UnlockDiagnosticVMOptions");
   opts[n++].optionString = const_cast<char*>("-XX:-ImplicitNullChecks");
   JavaVMInitArgs args;
   args.version = JNI_VERSION_24;
@@ -128,6 +131,10 @@ extern "C" void tipos_start_c(unsigned long* sp) {
   jint r = JNI_CreateJavaVM(&vm, reinterpret_cast<void**>(&env), &args);
   ::printf("tipos: JNI_CreateJavaVM -> %d\n", (int)r);
   if (r == JNI_OK && env != nullptr) {
+    // Registra os nativos do java.base (no build normal é o launcher que
+    // faz dlopen de libjava + JNI_OnLoad).
+    jint ov = JNI_OnLoad_libjava(vm, nullptr);
+    ::printf("tipos: JNI_OnLoad_libjava -> %d\n", (int)ov);
     jclass obj = env->FindClass("java/lang/Object");
     ::printf("tipos: FindClass(java/lang/Object) -> %p\n", (void*)obj);
   }

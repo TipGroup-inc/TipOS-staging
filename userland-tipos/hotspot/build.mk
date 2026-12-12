@@ -194,5 +194,6 @@ link: lib
 	$(CXX) -nostdlib -static -no-pie -Wl,--build-id=none \
 	  -Wl,-Ttext=$(LINK_ADDR) -Wl,-e,_start \
 	  -Wl,--whole-archive $(OUT)/libjvm.a -Wl,--no-whole-archive \
+	  build/javabase/libjavabase.a \
 	  $(shell $(CXX) -print-libgcc-file-name) -o $(OUT)/libjvm.elf
 	@echo "link: $(OUT)/libjvm.elf em $(LINK_ADDR)"

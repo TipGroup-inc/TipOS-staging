@@ -73,3 +73,28 @@ void VMError::install_secondary_signal_handler() {}
 void VMError::check_failing_cds_access(outputStream* st, const void* siginfo) {
   (void)st; (void)siginfo;
 }
+
+// ---------------------------------------------------------------------------
+// Operadores globais de new/delete (o libjvm não usa libstdc++)
+// ---------------------------------------------------------------------------
+#include <new>
+
+void* operator new(size_t n) {
+  void* p = malloc(n ? n : 1);
+  if (p == nullptr) abort();
+  return p;
+}
+void* operator new[](size_t n) { return operator new(n); }
+void* operator new(size_t n, const std::nothrow_t&) noexcept { return malloc(n ? n : 1); }
+void* operator new[](size_t n, const std::nothrow_t&) noexcept { return malloc(n ? n : 1); }
+void operator delete(void* p) noexcept { free(p); }
+void operator delete[](void* p) noexcept { free(p); }
+void operator delete(void* p, size_t) noexcept { free(p); }
+void operator delete[](void* p, size_t) noexcept { free(p); }
+void operator delete(void* p, const std::nothrow_t&) noexcept { free(p); }
+void operator delete[](void* p, const std::nothrow_t&) noexcept { free(p); }
+
+// A árvore jdk26u compartilhada tem instrumentação de debug do BataraOS
+// em alguns fontes (imageFile.cpp etc.) que chama batara_uart. Stub pra
+// não quebrar o link; o ideal é uma árvore limpa pro TipOS.
+extern "C" void batara_uart(const char*) {}

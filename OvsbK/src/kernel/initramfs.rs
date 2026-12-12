@@ -105,6 +105,13 @@ pub static FILES: &[InitFile] = &[
         path: "/bin/jvm",
         data: include_bytes!(env!("TIPOS_JVM")),
     },
+    // Marcadores das bibliotecas "embutidas" no libjvm: o HotSpot procura
+    // o arquivo no disco antes de chamar dll_load (os::stat). Como o
+    // java.base está linkado dentro do libjvm, basta existir o nome -
+    // o dll_load do os_tipos devolve o handle simbólico.
+    InitFile { path: "/libjimage.so", data: b"" },
+    InitFile { path: "/libzip.so", data: b"" },
+    InitFile { path: "/libjava.so", data: b"" },
     InitFile {
         path: "/bin/x11",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/build/x11.elf")),
