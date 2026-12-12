@@ -184,6 +184,134 @@ pub fn map_2mb_range(va_start: usize, len: usize) -> bool {
     true
 }
 
+// --- mapeamento dinamico (ELF em vaddr acima da RAM fisica) ---
+//
+// O espaco de endereco e unico e compartilhado (user e kernel enxergam o
+// mesmo vaddr), entao nao precisa de CR3 por processo: basta mapear o
+// vaddr usado pelo ELF para um frame fisico baixo. Abaixo do limite de
+// RAM o mapeamento identidade do bootstrap ja cobre tudo; acima, essas
+// paginas de 4 KB entram na tabela sob demanda.
+
+/// Limite de RAM fisica real (bytes). Default: o mapa identidade inteiro
+/// (1 GB) ate o kmain ler o mapa do Multiboot2. Nao e o mesmo que a
+/// quantidade de memoria "mapeada": acima deste limite o hardware nao
+/// tem RAM.
+static mut RAM_LIMIT: usize = IDENTITY_SIZE;
+
+pub fn set_ram_limit(bytes: usize) {
+    if bytes != 0 && bytes <= IDENTITY_SIZE {
+        unsafe { RAM_LIMIT = bytes };
+    }
+}
+
+pub fn ram_limit() -> usize {
+    unsafe { RAM_LIMIT }
+}
+
+/// Pool estatico de page tables (PT) para as paginas dinamicas.
+/// Cada PT cobre 2 MB; 128 PTs = 256 MB de espaco virtual dinâmico.
+const MAX_PTS: usize = 128;
+
+#[repr(C, align(4096))]
+#[derive(Clone, Copy)]
+struct Pt([u64; 512]);
+
+static mut PT_POOL: [Pt; MAX_PTS] = [Pt([0; 512]); MAX_PTS];
+static mut PT_NEXT: usize = 0;
+
+/// Garante que a faixa de 2 MB que contém `va` use uma PT (página de
+/// 4 KB). Se a PDE ainda é uma página de 2 MB, divide: a PT nasce com o
+/// mapeamento identidade dos 512 pedaços e a PDE passa a apontar pra ela
+/// — o resto da faixa continua funcionando igual, kyun~
+fn ensure_pt(va: usize) -> *mut u64 {
+    let pd = pd_table_addr() as *mut u64;
+    let idx = (va >> 21) & 0x1FF;
+    let entry = unsafe { *pd.add(idx) };
+    if entry & PTE_PRESENT != 0 && entry & PTE_PS == 0 {
+        return (entry & !0xFFF) as *mut u64;
+    }
+    let pt_addr = unsafe {
+        if PT_NEXT >= MAX_PTS {
+            return core::ptr::null_mut();
+        }
+        let a = core::ptr::addr_of!(PT_POOL[PT_NEXT]) as usize;
+        PT_NEXT += 1;
+        a
+    };
+    // Base fisica do bloco de 2 MB que a PDE cobre (identidade).
+    let base = if entry & PTE_PRESENT != 0 {
+        entry & !0x1F_FFFF
+    } else {
+        (idx as u64) << 21
+    };
+    let pt = pt_addr as *mut u64;
+    for i in 0..512 {
+        unsafe {
+            *pt.add(i) = (base + (i as u64) * 0x1000) | PTE_PRESENT | PTE_RW | PTE_USER;
+        }
+    }
+    unsafe {
+        *pd.add(idx) = (pt_addr as u64) | PTE_PRESENT | PTE_RW | PTE_USER;
+    }
+    invlpg(va & !0x1F_FFFF);
+    reload_cr3();
+    pt
+}
+
+/// Mapeia uma página de 4 KB `va` → `pa` (Present|User, RW como o resto
+/// do espaço user). Retorna false se o pool de PTs acabou.
+pub fn map_4k(va: usize, pa: usize) -> bool {
+    let pt = ensure_pt(va);
+    if pt.is_null() {
+        return false;
+    }
+    unsafe {
+        *pt.add((va >> 12) & 0x1FF) = (pa as u64 & !0xFFF) | PTE_PRESENT | PTE_RW | PTE_USER;
+    }
+    invlpg(va);
+    true
+}
+
+/// Garante que `[va, va+len)` seja acessível. Abaixo do limite de RAM o
+/// mapeamento identidade já cobre; acima, aloca frames físicos e mapeia.
+/// É o que permite carregar ELF em `0x35000000` com 230 MB de RAM.
+pub fn ensure_dynamic_range(va: usize, len: usize) -> bool {
+    let limit = ram_limit();
+    let start = va & !0xFFF;
+    let end = match va.checked_add(len) {
+        Some(e) => (e + 0xFFF) & !0xFFF,
+        None => return false,
+    };
+    if end <= limit {
+        return true; // identidade cobre
+    }
+    let mut a = start;
+    while a < end {
+        // Página inteiramente abaixo do limite: identidade, pula.
+        if a + 0x1000 <= limit {
+            a += 0x1000;
+            continue;
+        }
+        let pa = match crate::frames::alloc() {
+            Some(p) => p,
+            None => {
+                crate::serial_write_str("MAP-ENOMEM va=0x");
+                crate::serial_write_hex(a);
+                crate::serial_write_str(" limit=0x");
+                crate::serial_write_hex(limit);
+                crate::serial_write_str("\n");
+                return false;
+            }
+        };
+        if !map_4k(a, pa) {
+            crate::frames::free(pa);
+            return false;
+        }
+        a += 0x1000;
+    }
+    true
+}
+
 /// Janela MMIO do Redondo (virtio_gpu.c `map_mmio`): mapeia 4 MB de MMIO
 /// fisico (ex.: BAR do virtio-gpu, acima de 1 GB) nas entradas 510/511 da
 /// PD do primeiro GB, VA 0x3FC00000. Retorna a VA correspondente a `phys`,

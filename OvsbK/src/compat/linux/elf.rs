@@ -228,6 +228,12 @@ fn load_segments(bytes: &[u8], base: u64) -> Option<(u64, usize, u64)> {
         if offset + filesz > bytes.len() {
             return None;
         }
+        // Carregamento dinamico (2026-12-12): se o segmento cai acima da
+        // RAM fisica real (ex.: fvwm em 0x32000000 com 230 MB), mapeia o
+        // vaddr para frames baixos. Abaixo do limite é no-op (identidade).
+        if !crate::paging::ensure_dynamic_range(vaddr as usize, memsz) {
+            return None;
+        }
         unsafe {
             let dst = vaddr as *mut u8;
             core::ptr::copy_nonoverlapping(bytes.as_ptr().add(offset), dst, filesz);

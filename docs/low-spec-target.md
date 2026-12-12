@@ -1,9 +1,7 @@
 # Alvo de baixo recurso: 10 MHz de CPU e 230 MB de RAM
 
 Meta definida em 2026-12-12: fazer o TipOS rodar mirando uma máquina
-retrô de **10 MHz** e **230 MB de RAM**. O gerenciador de tarefas novo
-(MLFQ) já foi feito; o alvo de RAM está **bloqueado** por um motivo
-concreto, explicado abaixo.
+retrô de **10 MHz** e **230 MB de RAM**. Atualizado no mesmo dia.
 
 ## Gerenciador de tarefas (MLFQ) — feito
 
@@ -22,45 +20,34 @@ Ideias seguintes pro alvo de CPU: reduzir o tick do PIT (1000 Hz hoje),
 ligar/desligar as checagens de frame do escalonador por um const de
 debug e evitar varredura completa da lista quando possível.
 
-## 230 MB de RAM — bloqueado
+## RAM: carregamento dinâmico de ELF — feito
 
-O userland do desktop foi linkado em endereços fixos altos:
+O loader agora mapeia o vaddr do ELF para frames físicos baixos quando o
+endereço cai acima da RAM real (`paging::ensure_dynamic_range` +
+`frames.rs`, páginas de 4 KB). Abaixo do limite continua identidade.
 
-```
-st           0x20000000   (512 MiB)
-xwallpaper   0x31A00000   (~794 MiB)
-fvwm         0x32000000   (800 MiB)
-FvwmIconMan  0x33000000   (~816 MiB)
-FvwmPager    0x35000000   (~853 MiB, termina em 0x354908e0)
-dyn slots    0x10000000   (256 MiB)
-```
+Resultado medido: o desktop completo **subiu com 240 MB** (antes pedia
+896 MB). Detalhes e limiar em `desktop-requirements.md`.
 
-Com 230 MB (0x0E600000) esses endereços não existem em RAM. Medi antes:
-com 512/768 MB o fvwm/st nem carregam.
+## 230 MB: faltam ~10 MiB
 
-**Por que não dá pra relinkar agora:** os binários `Xfbdev`, `fvwm`, `st`,
-`FvwmIconMan`, `FvwmPager`, `xwallpaper` e `xfocus` são ET_EXEC (endereço
-fixo). As fontes deles (a árvore `xorg-build/`) não estão no `OvsbOs`
-nem no histórico do git dele, nem no restante da máquina — só os dados
-(`xorg-data/`) foram vendorizados. Sem fonte, não dá pra mudar o
-`-Ttext-segment`.
+| `-m` | resultado |
+|---|---|
+| 230M / 232M | GRUB não carrega o kernel (nada no serial) |
+| 240M+ | desktop completo |
 
-### Caminhos possíveis quando der
+O gargalo não é mais o desktop: é o **GRUB** carregando o kernel em
+0x08000000 (128 MiB) + ~72 MiB de imagem (initramfs incluso). Caminhos:
 
-1. **Relinkar o userland** (quando as fontes voltarem): mudar as bases
-   pro espaço baixo (< 64 MB), manter o kernel em 128 MB e mover os
-   dyn slots pra baixo do limite. Depois ajustar as constantes do kernel
-   e o mapa em `docs/desktop-requirements.md`.
-2. **Mapeamento não-identidade no MMU**: manter os vaddrs altos e mapear
-   as páginas pro físico baixo (o kernel e o user compartilham o mesmo
-   espaço de endereço, então quem acessa o vaddr vê a mesma página).
-   Exige um alocador de frames físicos e tabelas de página por faixa no
-   lugar do identity map de 1 GB — é a "Fase" de paginação de verdade.
-3. **Só otimizar o kernel** enquanto isso: o alvo de CPU (10 MHz) segue
-   avançando; o desktop continua exigindo ≥ 896 MB.
+1. **Enxugar o initramfs** (tirar assets não usados do kernel.elf) ~
+   recupera os ~10 MiB direto.
+2. **Reposicionar a base do kernel** (ex.: 112 MiB, reduzindo a arena
+   anônima de 48 pra 32 MiB) ~ mexe em linker.ld, boot.asm e muitas
+   constantes; mais arriscado.
+3. Aceitar 240 MB como piso prático e seguir no alvo de 10 MHz.
 
 ## Estado atual
 
-- RAM mínima do desktop: **896 MiB** (ver `desktop-requirements.md`).
+- RAM mínima medida do desktop: **240 MiB** (recomendado 1024 MiB).
 - MLFQ no lugar e testado com o desktop completo no QEMU.
 - 10 MHz: guia de otimização; o MLFQ é O(n) de escolha e sem alocação.

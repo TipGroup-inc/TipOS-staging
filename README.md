@@ -34,9 +34,10 @@ desktop do TipOS.
   PIT, PIC, DRM mínimo
 - Desktop: Xfbdev → fvwm (config com a paleta pastel do NsCDE da Haruna)
   → st, mais FvwmIconMan/FvwmPager e xwallpaper
-- **Requisito do desktop: ≥ 896 MiB de RAM** (padrão do `RUN_RAM` é
-  1024M). Abaixo disso o fvwm/st não carregam e sobra só o cursor do X
-  sobre a tela do kernel. Detalhes em `docs/desktop-requirements.md`.
+- **Carregamento dinâmico de ELF**: os vaddr altos do userland são
+  mapeados sob demanda para frames físicos baixos, então o desktop cabe
+  em ~240 MiB (medido; antes pedia 896). Padrão do `RUN_RAM` é 1024M.
+  Detalhes em `docs/desktop-requirements.md`.
 - **tipsh**: shell do TipOS (fork do shell do OvsbOs) que lê `/etc/init`
   no boot e orquestra a inicialização
 
@@ -70,11 +71,11 @@ qemu-system-x86_64 -cdrom TipOS.iso -drive file=disk.img,format=raw,index=0 -m 1
 ```
 
 > **Requisitos do desktop (RAM):** o userland do X/fvwm/st foi linkado em
-> endereços fixos altos (FvwmPager termina em ~0x354908e0). Com **menos
-> de ~896 MiB** o loader escreve em RAM inexistente, o fvwm/st não
-> carregam e sobra só o cursor do X na tela (a "tela verde" é o test
-> pattern do kernel). Use `-m 1024M`. O kernel avisa no serial
-> `Fase 4 ~ RAM: ... ~ POUCA!` quando detecta menos que isso.
+> endereços fixos altos (FvwmPager termina em ~0x354908e0), mas o kernel
+> mapeia isso dinamicamente para frames físicos baixos: o desktop roda
+> com **~240 MiB** (medido; abaixo disso o GRUB não carrega o kernel).
+> Use `-m 1024M` por conforto. O kernel avisa no serial
+> `Fase 4 ~ RAM: ... ~ POUCA!` abaixo do piso.
 > Diagnóstico completo em [`docs/desktop-requirements.md`](docs/desktop-requirements.md).
 
 > **Kernel Rust (OvsbK):** `make kernel` compila `OvsbK/` com cargo no

@@ -912,7 +912,12 @@ pub(crate) fn do_brk(addr: usize) -> usize {
         }
         // O Linux garante heap zerado: zera só o trecho recém-exposto
         // [brk_end antigo, addr novo). Poupa CPU e touch dos 4 MB.
+        // Se o brk passou do limite de RAM (processo com imagem alta),
+        // mapeia as páginas dinamicamente antes de escrever.
         if addr > (*pcb).brk_end {
+            if !crate::paging::ensure_dynamic_range((*pcb).brk_end, addr - (*pcb).brk_end) {
+                return errno(-12);
+            }
             unsafe {
                 core::ptr::write_bytes(
                     (*pcb).brk_end as *mut u8,

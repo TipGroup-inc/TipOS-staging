@@ -32,6 +32,7 @@ mod drivers;
 mod compat;
 mod anon;
 mod drm; // Fase 7: DRM minimo (/dev/dri/card0, virgl)
+mod frames; // frames fisicos 4 KB p/ mapeamento dinamico de ELF
 mod epoll;
 mod idt;
 mod initramfs;
@@ -292,19 +293,30 @@ pub extern "C" fn kmain(_magic: u32, mb_info: u32) -> ! {
             serial_write_str("Fase 4 ~ fb test pattern OK, kyun!\n");
         }
 
-        // Requisito de RAM do desktop: o FvwmPager termina em
-        // ~0x354908e0, então precisa de pelo menos ~896 MiB de RAM
-        // física. Abaixo disso o fvwm/st nem carregam e a tela fica
-        // só com o cursor do X. Avisa no serial em vez de falhar mudo.
+        // Requisito de RAM do desktop: desde o carregamento dinâmico de
+        // ELF (2026-12-12) os vaddr altos (FvwmPager termina em
+        // ~0x354908e0) são mapeados para frames físicos baixos, então o
+        // desktop cabe em ~240 MiB (medido). Abaixo disso quem não cabe
+        // é o GRUB, que precisa carregar o kernel (base 0x08000000 +
+        // initramfs) na RAM: ele falha ANTES do kernel, sem mensagem na
+        // serial. Avisa no serial pro caso ser útil.
         let ram_mib = multiboot_ram_mib(mb_info as usize);
         if ram_mib != 0 {
+            // Limite de RAM real + pool de frames p/ o mapeamento
+            // dinamico de ELF (vaddr acima da RAM). As regiões passadas
+            // são RAM que ninguém mais usa: acima do heap do kernel até
+            // a arena de stacks de kernel, e a folga baixa entre o fim
+            // do X (~8,6 MB) e 0x02000000 (antes do hello em 0x02100000).
+            paging::set_ram_limit(ram_mib * 1024 * 1024);
+            frames::add_region(he, process::KERNEL_STACK_ARENA);
+            frames::add_region(0x00A0_0000, 0x0200_0000);
             serial_write_str("Fase 4 ~ RAM: ");
             serial_write_num(ram_mib);
             serial_write_str(" MiB");
-            // 895 e nao 896: a tag de memoria nao conta o primeiro MiB,
-            // entao QEMU -m 896M aparece aqui como 895 MiB (e funciona).
-            if ram_mib < 895 {
-                serial_write_str(" ~ POUCA! fvwm/st pedem -m 896M+, baka~ >_<\n");
+            // ~240 MiB é o piso medido (232M nem o GRUB carrega; 240M
+            // sobe o desktop inteiro). A tag não conta o primeiro MiB.
+            if ram_mib < 239 {
+                serial_write_str(" ~ POUCA! abaixo de ~240M o GRUB pode nao carregar o kernel, baka~ >_<\n");
             } else {
                 serial_write_str(" ~ ok, cabe o desktop, kyun!\n");
             }
