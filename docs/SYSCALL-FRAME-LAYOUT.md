@@ -28,7 +28,7 @@ IRQ0 (regressão: dash faulta em `0x50`).
 
 Autoria: as correções de page table e frames foram feitas por
 Haruna Himekawa com autorização registrada em
-`docs/GIT-PAGE-TABLE-AUTHORS.md`; a análise e a instrumentação desta
+`docs/processos/GIT-PAGE-TABLE-AUTHORS.md`; a análise e a instrumentação desta
 investigação estão registradas nos commits abaixo.
 
 | commit | data | efeito verificado |
@@ -327,7 +327,7 @@ No log headless, o Xorg falha em carregar o driver `kbd`, cai no fallback
 `libinput` (módulo ausente) e **14 linhas depois** cria o thread PID 3 via
 `clone`. Esse é o thread cujo frame de retorno é corrompido em `0x216`.
 Tentativa de desativar a auto-detecção via `xorg.conf` não surtiu efeito;
-detalhes em `docs/X11-BOOT-DEBUG.md`, seção 10.
+detalhes em `docs/processos/X11-BOOT-DEBUG.md`, seção 10.
 
 ## 14. Watchpoint de hardware no `sp[15]` do PID 3 (2027-02-26)
 

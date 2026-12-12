@@ -1,33 +1,40 @@
 @startuml
 ' moe moe kyun <3
-' TipOS — ciclo de vida dos processos (PCB estático, 64 slots, scheduler RR)
+' TipOS — ciclo de vida dos processos (PCB no heap, scheduler RR cooperativo)
 
 title Ciclo de vida de um processo
 
 skinparam shadowing false
 skinparam defaultFontName "SansSerif"
 
-[*] --> Spawn : exec / spawn
-Spawn --> Ready : PCB alocado\n(TSS, PML4, stack)
+[*] --> Running : create_process / spawn_elf
+Running --> Ready : yield / quantum\n(200k syscalls)
 Ready --> Running : scheduler RR
-Running --> Ready : quantum esgotado
-Running --> Waiting : read/waitpid/ioctl\n(bloqueante)
-Waiting --> Ready : evento / desbloqueio
-Running --> Exited : exit() / sinal
-Exited --> [*] : waitpid coleta\nPCB liberado
+Running --> Waiting : read bloqueante,\nwaitpid, poll
+Waiting --> Ready : evento / filho saiu
+Running --> Zombie : exit()
+Zombie --> [*] : waitpid (reap)\nPCB e stacks liberados
 
-state "Spawn" as Spawn {
-    state "proc_spawn()\n(macho/elf)" as sp
+state "Running" as Running {
+    state "ring 3 (user)\nou ring 0 (kernel thread)" as r
 }
 state "Ready" as Ready {
-    state "fila de prontos" as rq
+    state "lista de PCBs\n(PROCESS_LIST)" as rq
 }
 state "Waiting" as Waiting {
-    state "espera: FAT32 I/O,\ntimer, teclado" as wq
+    state "espera: teclado, socket,\npipe, filho..." as wq
 }
 
-note bottom of Running
-  switch.asm troca contexto:
-  GPRs + FS.base (MSR_FS_BASE)
+note bottom of Zombie
+  reap devolve o PCB ao heap,
+  o slot da stack e os blocos
+  da arena (refcount). Sem isso
+  a memória ficava presa.
+end note
+
+note right of Running
+  context_switch.asm troca:
+  GPRs, RSP, RIP + frame
+  da syscall Linux salvo no PCB
 end note
 @enduml

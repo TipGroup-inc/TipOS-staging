@@ -51,7 +51,7 @@ overlay (não versionados) — ver `docs/rootfs-layout.md`.
 
 ## 4. Patches binários do Xorg (não pular)
 
-Documentados em `docs/XORG-XKB-CAÇADA.md`, aplicados por `tools/patch-xorg.rb`
+Documentados em `docs/processos/XORG-XKB-CAÇADA.md`, aplicados por `tools/patch-xorg.rb`
 sobre o `Xorg` recém-linkado:
 
 1. `FBDevPreInit`: `jne → jmp` após falha do módulo `shadow` (ou use

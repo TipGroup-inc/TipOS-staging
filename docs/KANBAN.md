@@ -25,7 +25,7 @@
 - Em validação: Xorg inicializa como servidor — keymap carregado,
   pipes X11, mouse (#68); falta clone/threads e estabilidade de heap
 - Bloqueado por #72 (fork completo): fluxo Popen do Xorg foi bypassado
-  com keymap pré-compilado (docs/XORG-XKB-CAÇADA.md)
+  com keymap pré-compilado (docs/processos/XORG-XKB-CAÇADA.md)
 
 ## 2. Squads
 

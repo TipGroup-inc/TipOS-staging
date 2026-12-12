@@ -1,83 +1,65 @@
 @startuml
 ' moe moe kyun <3
-' TipOS — módulos do kernel OvsbMk (dependências principais)
-' árvore real pós-limpeza (2026-08)
+' TipOS — módulos do kernel Rust OvsbK (dependências principais)
+' árvore real do OvsbK/src (2026-12)
 
-title Kernel OvsbMk — módulos
+title Kernel OvsbK (Rust) — módulos
 
 skinparam shadowing false
 skinparam defaultFontName "SansSerif"
 skinparam componentStyle rectangle
 
 package "kernel/" as kern {
-    component "boot64.asm" as boot
-    component "kernel.c (kmain)" as kmain
-    component "console.c\n(VGA texto + ANSI)" as console
-    component "shell.c\n(execute, history, PATH)" as shell
-    component "idt.c / idt.asm" as idt
-    component "syscall.c\n(30 syscalls XNU)" as sysc
+    component "main.rs (kmain)" as kmain
+    component "idt.rs" as idt
+    component "syscall.rs\n(ABI nativa)" as sysc
+    component "process.rs\n(PCB, fork, RR)" as proc
+    component "memory.rs\n(heap free-list)" as mem
+    component "anon.rs\n(arena + refcount)" as anon
+    component "paging.rs\n(identidade 1 GB)" as paging
+    component "initramfs.rs\n(FHS embutido)" as initramfs
+    component "tmpfs.rs · pty.rs\nsocket.rs · epoll.rs" as misc
+    component "tss.rs" as tss
+    component "context_switch.asm" as sw
     component "syscall_entry.asm" as se
-    component "syscall_linux.zig\n(tradução Linux)" as trl
-    component "memory.c\n(bump/buddy/SLAB)" as mem
-    component "vm_map.c\n(mmap_user)" as vm
-    component "process.c\n(PCB, spawn, auxv)" as proc
-    component "switch.asm\n(contexto + FS.base)" as sw
-    component "tss.c (ring 3)" as tss
-    component "mach_o.c\n(Mach-O loader)" as macho
-    component "elf64.zig\n(ELF64 loader)" as elf
-    component "env.c / utils.c" as env
+}
+
+package "compat/linux/" as compat {
+    component "star.rs\n(entrada syscall/star)" as star
+    component "elf.rs\n(loader ELF, spawn)" as elf
+    component "syscalls.rs\n(tradução Linux→TipOS)" as trl
+    component "memfd.rs · vfs.rs" as vfs
 }
 
 package "drivers/" as drv {
-    component "ata.c (PIO LBA28)" as ata
-    component "pci.c" as pci
-    component "usb.c (stub)" as usb
-    component "virtio_gpu.c" as vgpu
-    component "keyboard_asm.asm" as kas
+    component "vesa.rs\n(/dev/fb0, virtio-gpu)" as vesa
+    component "ps2_mouse.rs · keyboard.rs" as input
+    component "pit.rs · pic.rs" as irq
+    component "virtio_gpu.rs · drm.rs" as gpu
 }
 
-package "kernel/drivers/" as zdrv {
-    component "keyboard.zig" as kzig
-    component "mouse.zig" as mzig
+package "boot/" as boot {
+    component "boot.asm" as basm
+    component "linker.ld" as ld
 }
 
-package "fs/" as fs {
-    component "fat32.c" as fat
-    component "ext2.zig (parcial)" as ext
-    component "initramfs.zig" as ini
-}
-
-package "lib/" as lib {
-    component "gui/vesa.c\n(1024x768x32)" as vesa
-    component "owt/\n(widget toolkit)" as owt
-    component "wm/\n(janela, backbuffer)" as wm
-}
-
-kmain --> boot : chama (setup)
-kmain --> console
 kmain --> idt
-kmain --> sysc
-sysc --> se
-sysc --> trl
-kmain --> mem
-kmain --> vm
 kmain --> proc
-proc --> sw
-proc --> tss
-kmain --> shell
-shell --> macho
-shell --> elf
-kmain --> env
-kmain --> ata
-kmain --> pci
-kmain --> usb
-kmain --> vgpu
-kas --> kzig : IRQ1 → handler Zig
-kzig --> mzig
-kmain --> fat
-kmain --> ext
-kmain --> ini
-kmain --> vesa
-vesa --> owt
-owt --> wm
+kmain --> mem
+kmain --> anon
+kmain --> paging
+kmain --> initramfs
+kmain --> drv
+kmain --> compat
+sysc --> proc
+sysc --> anon : "brk/mmap"
+sysc --> vfs
+sysc --> misc
+se --> sysc : "int 0x80"
+star --> trl : "syscall (Linux ABI)"
+trl --> sysc : "mapeia números"
+elf --> proc : "spawn_elf"
+proc --> anon : "bitset de blocos"
+proc --> sw : "troca de contexto"
+mem --> paging : "heap coberto"
 @enduml

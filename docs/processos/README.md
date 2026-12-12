@@ -1,0 +1,38 @@
+# docs/processos — documentação dos processos do desenvolvimento
+
+> moe moe kyun <3 — aqui ficam os documentos que contam **como** o TipOS
+> foi feito: crônicas de caçadas, planos antigos, estudos, manuais e
+> comparações. Eles preservam o raciocínio da época e **não** são
+> referência do código de hoje (o código mudou depois que foram escritos).
+
+Separados de `docs/` de propósito: os documentos da raiz descrevem a
+**estrutura atual**; estes descrevem o **caminho** até ela. Não precisa
+mantê-los atualizados.
+
+## Crônicas e depuração
+
+| Doc | O que conta |
+|-----|-------------|
+| `XORG-XKB-CAÇADA.md` | A caçada completa para o Xorg 21.1.13 subir e carregar o XKB |
+| `X11-BOOT-DEBUG.md` | Diagnóstico do boot do X e armadilhas encontradas |
+| `ABI-BIT-COMPARISON.md` | Comparação bit a bit entre manuais e o TipOS no boot do X11 |
+| `GIT-PAGE-TABLE-AUTHORS.md` | Proveniência das tabelas de páginas via git |
+
+## Manuais e estudos
+
+| Doc | O que conta |
+|-----|-------------|
+| `MANUAIS-CADEIA-X11.md` | Manuais da cadeia Unix → X11 → FVWM/Xterm |
+| `MANUAIS-THREADS.md` | Manuais de threads e o que faltava implementar |
+
+## Planos e arquivos da fase de organização
+
+| Doc | O que conta |
+|-----|-------------|
+| `Kora os Doc v1.md` | Plano de desenvolvimento quando o projeto se chamava "Kora os" |
+| `tipos-plano.md` | Plano de migração OvsbMkM → TipOS (checklist concluída) |
+| `tipos-vision.md` | Visão do sistema na fase de organização |
+| `tipos-equipes-e-estrutura.md` | Organização do código por equipes (fase inicial) |
+| `tipos-doca.md` | Arquitetura da Doca (Dock HAL); `src/dock` foi removido do repo |
+
+Voltar pro índice atual: [`../README.md`](../README.md).
