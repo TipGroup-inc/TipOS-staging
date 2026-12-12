@@ -18,7 +18,8 @@
 set -e
 JDK_SRC="${JDK_SRC:-$HOME/opt/jdk26u-tipos}"
 HS="$JDK_SRC/src/hotspot"
-REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+# Este script mora em hotspot/patches: um nivel acima e o hotspot/.
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
 [ -d "$HS/share" ] || { echo "fonte jdk26u ausente em $JDK_SRC (copie a arvore primeiro)"; exit 1; }
 
 # 1. macros.hpp: bloco TIPOS (idempotente)
@@ -78,19 +79,23 @@ sed -i 's/<xsl:choose>g/<xsl:choose>/' "$HS/share/prims/jvmtiEnter.xsl"
 # 2d. defs.S.inc (constantes p/ o asm arch-level) vem do posix
 cp "$HS/os/posix/defs.S.inc" "$HS/os/tipos/defs.S.inc"
 
-# 2e. forbiddenFunctions: branch TIPOS (o #else cai no posix)
+# 2e. forbiddenFunctions: branch TIPOS antes do BATARA (ou do _WINDOWS)
 FF="$HS/share/utilities/forbiddenFunctions.hpp"
 if ! grep -q 'forbiddenFunctions_tipos' "$FF"; then
-    awk '
-    /^#ifdef _WINDOWS$/ && !done {
-        print "#ifdef TIPOS"
-        print "#include \"forbiddenFunctions_tipos.hpp\""
-        print "#elif defined(_WINDOWS)"
-        done=1
-        next
-    }
-    { print }
-    ' "$FF" > "$FF.tmp" && mv "$FF.tmp" "$FF"
+    if grep -q '^#ifdef BATARA$' "$FF"; then
+        sed -i 's|^#ifdef BATARA$|#ifdef TIPOS\n#include "forbiddenFunctions_tipos.hpp"\n#elif defined(BATARA)|' "$FF"
+    else
+        awk '
+        /^#ifdef _WINDOWS$/ && !done {
+            print "#ifdef TIPOS"
+            print "#include \"forbiddenFunctions_tipos.hpp\""
+            print "#elif defined(_WINDOWS)"
+            done=1
+            next
+        }
+        { print }
+        ' "$FF" > "$FF.tmp" && mv "$FF.tmp" "$FF"
+    fi
 fi
 cat > "$HS/os/tipos/forbiddenFunctions_tipos.hpp" <<'EOF'
 #ifndef OS_TIPOS_FORBIDDENFUNCTIONS_TIPOS_HPP
@@ -107,13 +112,39 @@ FORBID_C_FUNCTION(void* aligned_alloc(size_t, size_t), noexcept, "use os::malloc
 #endif // OS_TIPOS_FORBIDDENFUNCTIONS_TIPOS_HPP
 EOF
 
-# 2f. globalDefinitions_gcc.hpp: g_isnan tambem para TIPOS
+# 2f. globalDefinitions_gcc.hpp: TIPOS entra nos ramos de plataforma
+# (g_isnan, finiteness...). O Batara já pode ter acrescentado o dele.
 GD="$HS/share/utilities/globalDefinitions_gcc.hpp"
 if ! grep -q 'defined(TIPOS)' "$GD"; then
-    sed -i '/^#elif defined(LINUX) || defined(_ALLBSD_SOURCE) || defined(_AIX)$/{N;/g_isnan/s/defined(_AIX)/defined(_AIX) || defined(TIPOS)/;}' "$GD"
+    sed -i '/^#elif defined(LINUX) || defined(_ALLBSD_SOURCE) || defined(_AIX)/s/$/ || defined(TIPOS)/' "$GD"
 fi
 
-# 2g. headers de plataforma (spin/single-core): nossos, se existirem
+# 2g. permitForbiddenFunctions: branch TIPOS (vazio, como o da Batara)
+PF="$HS/share/utilities/permitForbiddenFunctions.hpp"
+cat > "$HS/os/tipos/permitForbiddenFunctions_tipos.hpp" <<'EOF'
+#ifndef OS_TIPOS_PERMITFORBIDDENFUNCTIONS_TIPOS_HPP
+#define OS_TIPOS_PERMITFORBIDDENFUNCTIONS_TIPOS_HPP
+// TipOS freestanding: nada a permitir alem do que tipos_libc resolve.
+#endif
+EOF
+if ! grep -q 'permitForbiddenFunctions_tipos' "$PF"; then
+    if grep -q '^#ifdef BATARA$' "$PF"; then
+        sed -i 's|^#ifdef BATARA$|#ifdef TIPOS\n#include "permitForbiddenFunctions_tipos.hpp"\n#elif defined(BATARA)|' "$PF"
+    else
+        awk '
+        /^#ifdef _WINDOWS$/ && !done {
+            print "#ifdef TIPOS"
+            print "#include \"permitForbiddenFunctions_tipos.hpp\""
+            print "#elif defined(_WINDOWS)"
+            done=1
+            next
+        }
+        { print }
+        ' "$PF" > "$PF.tmp" && mv "$PF.tmp" "$PF"
+    fi
+fi
+
+# 2h. headers de plataforma (spin/single-core): nossos, se existirem
 if [ -d "$REPO/os_tipos/platform" ]; then
     cp "$REPO/os_tipos/platform/"*.hpp "$HS/os/tipos/" 2>/dev/null || true
 fi

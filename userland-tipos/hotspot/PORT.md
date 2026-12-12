@@ -61,8 +61,11 @@ checks e safepoints). **Isso é trabalho de kernel antes do JVM.**
 ## Fases
 
 - **M0 (este):** workspace, plano e script de preparação da árvore.
-- **M1:** árvore `jdk26u-tipos` separada (cópia da jdk26u) + `TIPOS_ONLY` +
-  `os/tipos` + `os_cpu/tipos_x86`; compilar um subconjunto (runtime/).
+- **M1 (feito em 2026-12-12):** árvore `jdk26u-tipos` separada (cópia da
+  jdk26u) + `TIPOS_ONLY` + `os/tipos` (+ headers de plataforma) +
+  `os_cpu/tipos_x86`; `build.mk` com `one FILE=...`. Compilam limpos:
+  `share/utilities/globalDefinitions.cpp`, `share/runtime/os.cpp`,
+  `mutex.cpp`, `park.cpp` e `thread.cpp`.
 - **M2:** libc freestanding do TipOS (`tipos_libc.cpp`) sobre a ABI
   nativa + `os_tipos.cpp` (pd_* e plataforma). Linkar `libjvm.a`.
 - **M3:** pré-requisitos do kernel: sinais de verdade, futex com
