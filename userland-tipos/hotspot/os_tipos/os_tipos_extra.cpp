@@ -103,8 +103,22 @@ char* os::map_memory_to_file_aligned(size_t size, size_t alignment, int fd, MemT
   return nullptr;
 }
 char* os::reserve_memory_aligned(size_t size, size_t alignment, MemTag mem_tag, bool executable) {
-  (void)alignment; (void)mem_tag;
-  return os::pd_reserve_memory(size, executable);
+  // Metaspace exige o base alinhado a MAX_CHUNK_BYTE_SIZE (ele calcula os
+  // chunks a partir do base). Reserva size+alignment e devolve o pedaço
+  // alinhado. A sobra fica reservada (o nosso munmap só libera o bloco
+  // inteiro pelo endereço base) - é um vazamento pequeno por nó, mas
+  // correto, hihi~ (antes ignorávamos o alignment e o chunk caía ANTES
+  // do base do nó -> BitMap com índice gigante -> #GP)
+  (void)mem_tag;
+  if (alignment == 0) {
+    return os::pd_reserve_memory(size, executable);
+  }
+  char* p = os::pd_reserve_memory(size + alignment, executable);
+  if (p == nullptr) {
+    return nullptr;
+  }
+  uintptr_t a = (reinterpret_cast<uintptr_t>(p) + alignment - 1) & ~(uintptr_t)(alignment - 1);
+  return reinterpret_cast<char*>(a);
 }
 char* os::pd_reserve_memory_special(size_t size, size_t alignment, size_t page_size,
                                     char* req_addr, bool executable) {
