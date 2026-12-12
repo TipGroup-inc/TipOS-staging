@@ -129,6 +129,9 @@ rax=nº, rdi=a1, rsi=a2, rdx=a3, r10=a4, r8=a5, r9=a6. Retorno em rax.
 | 15 | unlink | 32 | sigaction |
 | 16 | munmap | 33 | sigreturn |
 | | | 34 | futex |
+| | | 35 | set_tls |
+| | | 36 | clockgettime |
+| | | 37 | nanosleep |
 
 Além delas, a camada de compatibilidade atende a ABI Linux x86-64
 completa usada pelo musl (via instrução `syscall`).

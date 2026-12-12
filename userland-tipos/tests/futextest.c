@@ -15,6 +15,9 @@ typedef unsigned long ulong;
 #define SYS_WAITPID 20
 #define SYS_YIELD 17
 #define SYS_FUTEX 34
+#define SYS_SET_TLS 35
+#define SYS_CLOCKGETTIME 36
+#define SYS_NANOSLEEP 37
 
 static long syscall3(long n, long a, long b, long c) {
     long r;
@@ -98,5 +101,28 @@ __attribute__((used)) void _start(void) {
     print("pai: volta do timeout r=");
     print_num(r);
     print(r == -110 ? " (ETIMEDOUT, kyun!)\n" : " (esperava -110!)\n");
+
+    // --- ABI nativa: TLS, clock e sleep ---
+    // 128 B: o escalonador grava o tid em fs:0x30 (hack do musl).
+    static unsigned long tls[16];
+    tls[0] = 0xCAFE;
+    syscall3(SYS_SET_TLS, (long)tls, 0, 0);
+    unsigned long got = 0;
+    __asm__ volatile("mov %%fs:0, %0" : "=r"(got));
+    print("tls: fs:0=");
+    print_num((long)got);
+    print(got == 0xCAFE ? " (ok)\n" : " (esperava 51966!)\n");
+
+    unsigned long t0[2], t1[2];
+    syscall3(SYS_CLOCKGETTIME, 0, (long)t0, 0);
+    unsigned long req[2] = { 0, 20 * 1000 * 1000 }; // 20 ms
+    syscall3(SYS_NANOSLEEP, (long)req, 0, 0);
+    syscall3(SYS_CLOCKGETTIME, 0, (long)t1, 0);
+    unsigned long long n0 = (unsigned long long)t0[0] * 1000000000ULL + t0[1];
+    unsigned long long n1 = (unsigned long long)t1[0] * 1000000000ULL + t1[1];
+    unsigned long long dms = (n1 - n0) / 1000000ULL;
+    print("nanosleep 20ms: medido ");
+    print_num((long)dms);
+    print(dms >= 15 ? "ms (ok)\n" : "ms (curto!)\n");
     _exit(0);
 }

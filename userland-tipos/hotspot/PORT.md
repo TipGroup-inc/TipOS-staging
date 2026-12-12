@@ -48,9 +48,9 @@ kernel):
 | Precisa | Hoje no TipOS |
 |---|---|
 | entrega de sinais (SIGSEGV/SIGBUS/SIGILL p/ safepoints e null checks) | **feito (2026-12-12)**: exceções do ring 3 entregam SIGSEGV/SIGTRAP/SIGILL/SIGFPE/SIGBUS se houver handler; `sigaction`/`sigreturn` nativos (32/33) + `rt_sigaction`/`rt_sigprocmask`/`rt_sigreturn` na camada Linux; página 0 desmapeada. Falta: fila de sinais pendentes, SA_SIGINFO, sinais enviados por `kill` |
-| futex com espera de verdade | WAIT faz polling com `scheduler()` (funciona, mas queima CPU) |
-| TLS: setar FS.base pela ABI nativa | só existe na camada Linux (`arch_prctl`) |
-| clock_gettime / nanosleep nativos | só na camada Linux |
+| futex com espera de verdade | **feito (2026-12-12)**: fila de waiters, WAIT bloqueia (Waiting), WAKE acorda, timeout pelo PIT; syscall nativa 34 e a mesma na camada Linux (202) |
+| TLS: setar FS.base pela ABI nativa | **feito (2026-12-12)**: `set_tls` nativo (35) |
+| clock_gettime / nanosleep nativos | **feito (2026-12-12)**: `clockgettime` (36) e `nanosleep` (37) |
 | mmap/mprotect/guard pages | mmap nativo ok; mprotect é no-op |
 | threads (clone com stack) | fork_current já trata clone com stack |
 | /proc, /sys mínimos | já tem o que o X usa |

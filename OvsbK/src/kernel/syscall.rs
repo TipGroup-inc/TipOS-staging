@@ -50,6 +50,12 @@ pub const SYS_SIGRETURN: usize = 33;
 /// futex(addr, op, val, timeout_ptr): op 0 = WAIT, 1 = WAKE (a mesma
 /// semântica do futex(2) do Linux, mas pela ABI nativa do TipOS).
 pub const SYS_FUTEX: usize = 34;
+/// set_tls(addr): define a base do segmento FS (TLS) do processo.
+pub const SYS_SET_TLS: usize = 35;
+/// clockgettime(clockid, timespec*): [seg, nseg] desde o boot.
+pub const SYS_CLOCKGETTIME: usize = 36;
+/// nanosleep(timespec*): dorme cedendo a CPU até o deadline.
+pub const SYS_NANOSLEEP: usize = 37;
 
 pub const SYS_EXIT: usize = 1;
 pub const SYS_WRITE: usize = 2;
@@ -91,6 +97,54 @@ pub struct Frame {
     pub rcx: usize,
     pub rax: usize,
     pub vector: usize,
+}
+
+/// set_tls(addr): define a base do FS (TLS) do processo. Antes só dava
+/// pela camada Linux (arch_prctl); o HotSpot precisa pela ABI nativa.
+fn do_set_tls(addr: usize) -> usize {
+    let pcb = unsafe { process::current_pcb_pub() };
+    if pcb.is_null() {
+        return errno(-9);
+    }
+    unsafe { (*pcb).fs_base = addr };
+    crate::compat::linux::star::set_fs_base(addr);
+    0
+}
+
+/// clockgettime(clockid, ts): escreve timespec [seg, nseg]. Sem RTC,
+/// todos os clocks devolvem o tempo desde o boot (o mesmo do PIT).
+fn do_clockgettime(_clockid: usize, ts: usize) -> usize {
+    if ts == 0 || !user_range_ok(ts, 16) {
+        return errno(-14);
+    }
+    let ns = crate::drivers::pit::now_ns();
+    unsafe {
+        let p = ts as *mut usize;
+        p.write((ns / 1_000_000_000) as usize);
+        p.add(1).write((ns % 1_000_000_000) as usize);
+    }
+    0
+}
+
+/// nanosleep(req): dorme tv_sec/tv_nsec cedendo a CPU até o deadline do
+/// PIT. Sem preempção por timer: o scheduler roda a cada yield e os outros
+/// processos progridem.
+fn do_nanosleep(req: usize) -> usize {
+    if req == 0 || !user_range_ok(req, 16) {
+        return errno(-14);
+    }
+    let (sec, nsec) = unsafe { (*(req as *const usize), *(req as *const usize).add(1)) };
+    if nsec >= 1_000_000_000 {
+        return errno(-22);
+    }
+    let deadline = crate::drivers::pit::now_ns()
+        .saturating_add(sec as u64 * 1_000_000_000 + nsec as u64);
+    while crate::drivers::pit::now_ns() < deadline {
+        unsafe {
+            process::scheduler();
+        }
+    }
+    0
 }
 
 /// futex(addr, op, val, timeout): WAIT (op 0) bloqueia enquanto
@@ -1795,6 +1849,9 @@ pub extern "C" fn syscall_dispatch(frame: *mut Frame) {
         SYS_SIGACTION => do_sigaction(f.rdi, f.rsi, f.rdx),
         SYS_SIGRETURN => do_sigreturn(frame),
         SYS_FUTEX => do_futex(f.rdi, f.rsi, f.rdx, f.r10),
+        SYS_SET_TLS => do_set_tls(f.rdi),
+        SYS_CLOCKGETTIME => do_clockgettime(f.rdi, f.rsi),
+        SYS_NANOSLEEP => do_nanosleep(f.rdi),
         _ => errno(-38), // -ENOSYS
     };
     f.rax = result;
