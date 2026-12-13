@@ -200,6 +200,7 @@ void ZIP_ReadEntry();
 void ZIP_CRC32();
 void ZIP_GZip_Fully();
 void ZIP_GZip_InitParams();
+void ZIP_InflateFully();
 void JDK_Canonicalize();
 }
 
@@ -240,6 +241,7 @@ void* os::dll_lookup(void* handle, const char* name) {
     if (strcmp(name, "ZIP_CRC32") == 0) return reinterpret_cast<void*>(ZIP_CRC32);
     if (strcmp(name, "ZIP_GZip_Fully") == 0) return reinterpret_cast<void*>(ZIP_GZip_Fully);
     if (strcmp(name, "ZIP_GZip_InitParams") == 0) return reinterpret_cast<void*>(ZIP_GZip_InitParams);
+    if (strcmp(name, "ZIP_InflateFully") == 0) return reinterpret_cast<void*>(ZIP_InflateFully);
   }
   if (handle == reinterpret_cast<void*>(3)) {
     return os::lookup_function(name);

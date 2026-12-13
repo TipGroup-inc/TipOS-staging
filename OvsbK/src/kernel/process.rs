@@ -275,10 +275,10 @@ pub struct PCB {
 /// Arena de stacks de usuario (RAM, identity-mapped): 0x04000000,
 /// 64 KB por processo.
 pub const USER_STACK_ARENA: usize = 0x0400_0000;
-pub const USER_STACK_ARENA_SIZE: usize = 0x10000;
-/// 4 MB de arena / 64 KB = 64 stacks simultâneas (slots são reusados
-/// no reap desde 2026-12-12; 64 concorrentes é folga, kyun~).
-const USER_STACK_SLOTS: usize = 0x0040_0000 / USER_STACK_ARENA_SIZE;
+pub const USER_STACK_ARENA_SIZE: usize = 0x100000; // 1 MB: o HotSpot quer ~1 MB por thread
+/// 32 MB de arena / 1 MB = 32 stacks simultâneas (slots são reusados no
+/// reap). O HotSpot usa ~1 MB por thread (shadow zone + frames).
+const USER_STACK_SLOTS: usize = 0x0200_0000 / USER_STACK_ARENA_SIZE;
 /// Arena de stacks de kernel: 8 KB por processo, 64 slots.
 ///
 /// Base da arena de stacks de kernel. NÃO é constante: o kmain calcula

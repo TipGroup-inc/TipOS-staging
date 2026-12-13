@@ -6,11 +6,11 @@
 // (256 entradas, sem coalescencia — suficiente para mmap anonimo,
 // memfd e stacks de kernel/user sao arenas separadas em process.rs).
 //
-// 112 MB (2026-12-12, pra JVM): o desktop usa ~20 MB, mas o HotSpot
-// reserva heap + code cache + metaspace + class space de uma vez. A arena
-// vai de 0x04400000 (logo após os 4 MB de stacks de usuário) até
-// 0x0B400000, onde começa o kernel (linker.ld). É o máximo que cabe antes
-// dos slots ET_DYN (0x10000000) com o kernel atual (~67 MB).
+// 256 MB (2026-12-12, pra JVM): o desktop usa ~20 MB, mas o HotSpot
+// reserva heap + code cache + metaspace de uma vez. A arena vai de
+// 0x06000000 (logo após os 32 MB de stacks de usuário) até 0x16000000, onde
+// começa o kernel (linker.ld). Os slots ET_DYN foram pra 0x36000000 pra
+// abrir esse espaço (limite pretendido do kernel: 512 MB).
 //
 // Tudo aqui e VA==PA e ja esta mapeado pelas paginas de 2 MB do
 // bootstrap (0..1 GB, RW, user). Nenhuma syscall daqui toca em
@@ -23,8 +23,8 @@
 
 use spin::Mutex;
 
-pub const ARENA_BASE: usize = 0x0440_0000;
-pub const ARENA_SIZE: usize = 112 * 1024 * 1024;
+pub const ARENA_BASE: usize = 0x0600_0000;
+pub const ARENA_SIZE: usize = 256 * 1024 * 1024;
 // 256 entradas (era 64): o scan de fontes do fontconfig/pango faz
 // dezenas de mmaps simultaneos; com 64 a tabela lotava cedo e todo
 // alloc posterior virava bump sem registro (vazamento de 1 entrada

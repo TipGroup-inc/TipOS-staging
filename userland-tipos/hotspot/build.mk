@@ -198,7 +198,7 @@ lib: wave
 
 # link: monta o executável (entry JNI_CreateJavaVM). Endereço alto por
 # enquanto: o carregamento dinâmico do kernel cobre vaddr acima da RAM.
-LINK_ADDR ?= 0x38000000
+LINK_ADDR ?= 0x26000000
 # Link em dois passos: o 1o descobre onde caiu .init_array, o 2o define
 # __init_array_start/end (o _start do TipOS roda os construtores estáticos
 # do C++ - o loader do kernel não roda .init_array). Os símbolos são

@@ -1156,7 +1156,16 @@ pub(crate) fn do_brk(addr: usize) -> usize {
             // Registra o bloco no PCB (o exit/execve devolve via bitset).
             process::mem_track(pcb, base);
         }
-        if addr < (*pcb).brk_base || addr > (*pcb).brk_base + BRK_MAX {
+        // Processos de ELF alto (>= 0x20000000: JVM, st, fvwm...) têm
+        // região própria de centenas de MB abaixo do próximo ELF fixo;
+        // os baixos (tipsh, X) ficam no teto pequeno pra não invadir as
+        // arenas vizinhas, baka~ >_<
+        let cap = if (*pcb).brk_base >= 0x2000_0000 {
+            64 * 1024 * 1024
+        } else {
+            BRK_MAX
+        };
+        if addr < (*pcb).brk_base || addr > (*pcb).brk_base + cap {
             return errno(-12);
         }
         // O Linux garante heap zerado: zera só o trecho recém-exposto

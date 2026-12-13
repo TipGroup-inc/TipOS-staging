@@ -201,7 +201,8 @@ int os::get_core_path(char* buffer, size_t bufferSize) {
 void os::current_stack_base_and_size(address* base, size_t* size) {
   uint64_t sp;
   __asm__ __volatile__("mov %%rsp, %0" : "=r"(sp));
-  constexpr uint64_t kStackSize = 64 * 1024; // arena de stacks do TipOS
+  // Slots de 1 MB alinhados a 1 MB na arena de stacks (process.rs).
+  constexpr uint64_t kStackSize = 1024 * 1024;
   *base = reinterpret_cast<address>((sp & ~(kStackSize - 1)) + kStackSize);
   *size = kStackSize;
 }

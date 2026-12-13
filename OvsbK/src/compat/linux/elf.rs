@@ -84,12 +84,12 @@ fn vaddr_ok(va: u64) -> bool {
     // estatico); os ELFs do ORRA usam 0x02000000+. Abaixo de 4 MB
     // fica o legado/BIOS (0..1 MB) — nunca carregar la. Exclui as
     // arenas (stacks de usuário 0x04000000 + arena anônima até
-    // 0x0B400000) e a faixa do kernel/stacks/frames até 0x10000000
-    // (base do kernel em linker.ld = 0x0B400000).
+    // 0x16000000) e a faixa do kernel/stacks/frames até 0x20000000
+    // (base do kernel em linker.ld = 0x16000000; 0x20000000 é o st).
     va >= 0x0040_0000
         && va < 0x4000_0000
-        && !(0x0400_0000..0x0B40_0000).contains(&va)
-        && !(0x0B40_0000..0x1000_0000).contains(&va)
+        && !(0x0400_0000..0x1600_0000).contains(&va)
+        && !(0x1600_0000..0x2000_0000).contains(&va)
 }
 
 /// Carrega os segmentos PT_LOAD de `bytes` na memoria. Retorna
@@ -102,8 +102,8 @@ fn vaddr_ok(va: u64) -> bool {
 // Sem isso, o ld-musl (LOAD em vaddr 0) falhava o vaddr_ok e nenhum
 // binario dinamico (Xorg, Openbox dinamico, etc.) rodava.
 // Implementado 2026-12-04 (Fase 6, Xorg real).
-const ET_DYN_PROG_BASE: u64 = 0x1000_0000;
-const ET_DYN_INTERP_BASE: u64 = 0x2000_0000;
+const ET_DYN_PROG_BASE: u64 = 0x3600_0000;
+const ET_DYN_INTERP_BASE: u64 = 0x3E00_0000;
 
 /// Slots p/ ET_DYN (2026-12-04): o espaco de endereco e COMPARTILHADO
 /// (um unico pml4 global — ver PROGRESS.md). Dois ET_DYN na mesma base
@@ -120,7 +120,7 @@ const ET_DYN_INTERP_BASE: u64 = 0x2000_0000;
 /// `-m 1024` por isso; com `-m 256` o ET_DYN volta a falhar.
 /// O slot 8 (0x20000000) e reservado p/ o interpretador (ld-musl).
 pub const ET_DYN_SLOT_SIZE: u64 = 0x200_0000;
-pub const ET_DYN_SLOT_COUNT: usize = 24;
+pub const ET_DYN_SLOT_COUNT: usize = 4;
 static mut ET_DYN_SLOTS: [u32; ET_DYN_SLOT_COUNT] = [0; ET_DYN_SLOT_COUNT];
 
 /// Aloca um slot livre p/ um ET_DYN (refcount 1). None se esgotado.
