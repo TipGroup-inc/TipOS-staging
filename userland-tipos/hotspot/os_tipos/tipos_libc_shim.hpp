@@ -17,6 +17,8 @@
 #include <unistd.h>
 #include <dirent.h>
 #include <signal.h>
+#include <netdb.h>
+#include <sys/socket.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
