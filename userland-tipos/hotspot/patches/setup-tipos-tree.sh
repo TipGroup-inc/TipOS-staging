@@ -144,6 +144,13 @@ if ! grep -q 'permitForbiddenFunctions_tipos' "$PF"; then
     fi
 fi
 
+# 2g2. metaspaceSettings.hpp: o nó de metaspace default é 64 MB no LP64
+# (metade da nossa arena inteira!). No TipOS usa 1 root chunk (16 MB).
+MS="$HS/share/memory/metaspace/metaspaceSettings.hpp"
+if ! grep -q 'TIPOS' "$MS"; then
+    sed -i 's|chunklevel::MAX_CHUNK_WORD_SIZE \* NOT_LP64(1) LP64_ONLY(4); // 16MB (32-bit) / 64MB (64-bit)|chunklevel::MAX_CHUNK_WORD_SIZE * NOT_LP64(1) LP64_ONLY(1); // 16MB no TipOS|' "$MS"
+fi
+
 # 2h. headers de plataforma (spin/single-core): nossos, se existirem
 if [ -d "$REPO/os_tipos/platform" ]; then
     cp "$REPO/os_tipos/platform/"*.hpp "$HS/os/tipos/" 2>/dev/null || true

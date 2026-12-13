@@ -128,6 +128,11 @@ extern "C" void tipos_start_c(unsigned long* sp) {
   opts[n++].optionString = const_cast<char*>("-XX:ReservedCodeCacheSize=16m");
   opts[n++].optionString = const_cast<char*>("-XX:MaxMetaspaceSize=32m");
   opts[n++].optionString = const_cast<char*>("-XX:CompressedClassSpaceSize=8m");
+  // Sem oops comprimidos: o heap não precisa de base especial (o HotSpot
+  // pedia 0xfe000000, fora do nosso mapa de 1 GB) e não há class space -
+  // que é o nó do metaspace que está quebrando (chunk abaixo do base).
+  opts[n++].optionString = const_cast<char*>("-XX:-UseCompressedOops");
+  opts[n++].optionString = const_cast<char*>("-XX:-UseCompressedClassPointers");
   opts[n++].optionString = const_cast<char*>("-XX:+UseSerialGC");
   opts[n++].optionString = const_cast<char*>("-Xcomp");
   opts[n++].optionString = const_cast<char*>("-XX:+UnlockDiagnosticVMOptions");
