@@ -137,6 +137,8 @@ extern "C" void tipos_start_c(unsigned long* sp) {
   opts[n++].optionString = const_cast<char*>("-Xcomp");
   opts[n++].optionString = const_cast<char*>("-XX:+UnlockDiagnosticVMOptions");
   opts[n++].optionString = const_cast<char*>("-XX:-ImplicitNullChecks");
+  // imprime a stack trace Java se o initPhase2 falhar
+  opts[n++].optionString = const_cast<char*>("-Xlog:init=debug");
   JavaVMInitArgs args;
   args.version = JNI_VERSION_24;
   args.nOptions = n;

@@ -378,6 +378,8 @@ bool os::create_main_thread(JavaThread* thread) {
   osthread->set_thread_id(static_cast<pid_t>(os::current_thread_id()));
   osthread->set_state(RUNNABLE);
   thread->set_osthread(osthread);
-  thread->initialize_thread_current();
+  // initialize_thread_current NÃO aqui: o Threads::create_vm chama logo
+  // depois de set_as_starting_thread (o os_linux também não chama) -
+  // chamar duas vezes dispara o assert "_thr_current == nullptr".
   return true;
 }
