@@ -39,6 +39,9 @@ void os::init(void) {
   OSInfo::set_vm_page_size(PAGE);
   OSInfo::set_vm_allocation_granularity(PAGE);
   os::set_processor_count(1);
+  // Conjunto de page sizes do OS (o code cache/virtual space consulta):
+  // no TipOS só a página normal de 4 KB.
+  _page_sizes.add(PAGE); // 4 KB (membro privado: acesso de dentro do os::init)
   _ZN13defaultStream13_error_streamE = stderr;
   _ZN13defaultStream14_output_streamE = stdout;
 }

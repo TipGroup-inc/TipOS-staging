@@ -24,7 +24,9 @@
 // isso não existe, estes stubs (e o acesso inline do HotSpot) não funcionariam
 // em runtime - o link é que fecha.
 // ---------------------------------------------------------------------------
-static Thread* g_stub_thr_current = nullptr;
+// __thread (TLS por thread): um global comum faria a thread filha herdar
+// o Thread do pai no fork e o assert "already initialized" disparava.
+static __thread Thread* g_stub_thr_current = nullptr;
 
 void ThreadLocalStorage::init() {}
 bool ThreadLocalStorage::is_initialized() { return true; }

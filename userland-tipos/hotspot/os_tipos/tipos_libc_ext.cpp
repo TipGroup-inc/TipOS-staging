@@ -248,7 +248,110 @@ extern "C" double strtod(const char* s, char** end) {
   if (end) *end = const_cast<char*>(s);
   return neg ? -v : v;
 }
-extern "C" int sscanf(const char* s, const char* fmt, ...) { (void)s; (void)fmt; return 0; }
+// sscanf mínimo: %d/%i/%u/%x/%o (com h/l/ll/z/j/t), %s, %c, %n, %%.
+// O DCmdArgument<jlong>::parse_value do HotSpot depende dele (sem isso
+// qualquer argumento de comando de diagnóstico "não parseia").
+extern "C" int sscanf(const char* s, const char* fmt, ...) {
+  va_list ap;
+  va_start(ap, fmt);
+  const char* start = s;
+  int assigned = 0;
+  while (*fmt) {
+    if (*fmt == ' ' || *fmt == '\t') {
+      while (*s == ' ' || *s == '\t' || *s == '\n' || *s == '\r') s++;
+      fmt++;
+      continue;
+    }
+    if (*fmt != '%') {
+      if (*s != *fmt) break;
+      s++;
+      fmt++;
+      continue;
+    }
+    fmt++;
+    bool suppress = false;
+    if (*fmt == '*') { suppress = true; fmt++; }
+    int width = 0;
+    while (*fmt >= '0' && *fmt <= '9') { width = width * 10 + (*fmt++ - '0'); }
+    int len = 0;
+    while (*fmt == 'h' || *fmt == 'l' || *fmt == 'z' || *fmt == 'j' || *fmt == 't') {
+      if (*fmt == 'l') len++;
+      else if (*fmt == 'z' || *fmt == 'j' || *fmt == 't') len = 1;
+      fmt++;
+    }
+    char conv = *fmt ? *fmt++ : 0;
+    if (conv == 'n') {
+      if (!suppress) *(va_arg(ap, int*)) = (int)(s - start);
+      continue;
+    }
+    if (conv != 'c' && conv != '[') {
+      while (*s == ' ' || *s == '\t' || *s == '\n' || *s == '\r') s++;
+    }
+    if (conv == 'd' || conv == 'i' || conv == 'u' || conv == 'x' || conv == 'X' || conv == 'o') {
+      char* end;
+      int base = (conv == 'x' || conv == 'X') ? 16 : (conv == 'o') ? 8 : (conv == 'i') ? 0 : 10;
+      long long v = strtoll(s, &end, base);
+      if (end == s) break;
+      s = end;
+      if (!suppress) {
+        if (len) *(va_arg(ap, long long*)) = v;
+        else *(va_arg(ap, int*)) = (int)v;
+        assigned++;
+      }
+    } else if (conv == 's') {
+      char* d = suppress ? nullptr : va_arg(ap, char*);
+      int n = 0;
+      while (*s && *s != ' ' && *s != '\t' && *s != '\n' && (!width || n < width)) {
+        if (d) d[n] = *s;
+        n++;
+        s++;
+      }
+      if (d) { d[n] = 0; assigned++; }
+      else if (n == 0) break;
+    } else if (conv == 'c') {
+      if (!*s) break;
+      if (!suppress) { *(va_arg(ap, char*)) = *s; assigned++; }
+      s++;
+    } else if (conv == '[') {
+      // scanset: %[...] ou %[^...] (o methodMatcher usa "%*[ \t]%n")
+      bool negate = false;
+      if (*fmt == '^') { negate = true; fmt++; }
+      bool set[256] = {false};
+      if (*fmt == ']') { set[(unsigned char)']'] = true; fmt++; }
+      while (*fmt && *fmt != ']') {
+        if (fmt[1] == '-' && fmt[2] != ']' && fmt[2] != 0) {
+          for (int ch = (unsigned char)fmt[0]; ch <= (unsigned char)fmt[2]; ch++) set[ch] = true;
+          fmt += 3;
+        } else {
+          set[(unsigned char)*fmt] = true;
+          fmt++;
+        }
+      }
+      if (*fmt == ']') fmt++;
+      char* d = suppress ? nullptr : va_arg(ap, char*);
+      int n = 0;
+      while (*s && (!width || n < width)) {
+        bool in = set[(unsigned char)*s];
+        if (in == negate) break;
+        if (d) d[n] = *s;
+        n++;
+        s++;
+      }
+      if (d) {
+        if (n == 0) break;
+        d[n] = 0;
+        assigned++;
+      }
+    } else if (conv == '%') {
+      if (*s != '%') break;
+      s++;
+    } else {
+      break;
+    }
+  }
+  va_end(ap);
+  return assigned;
+}
 
 extern "C" char* strtok_r(char* s, const char* delim, char** save) {
   char* p = s != nullptr ? s : *save;

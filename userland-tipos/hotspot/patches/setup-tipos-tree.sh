@@ -151,6 +151,14 @@ if ! grep -q 'TIPOS' "$MS"; then
     sed -i 's|chunklevel::MAX_CHUNK_WORD_SIZE \* NOT_LP64(1) LP64_ONLY(4); // 16MB (32-bit) / 64MB (64-bit)|chunklevel::MAX_CHUNK_WORD_SIZE * NOT_LP64(1) LP64_ONLY(1); // 16MB no TipOS|' "$MS"
 fi
 
+# 2g3. compilerOracle.cpp: o default ASSERT "MemLimit,*.*,1G~crash" nao
+# parseia nesta arvore (o parser nao entende sufixo de unidade) e derruba
+# o fastdebug. 0 = desligado.
+CO="$HS/share/compiler/compilerOracle.cpp"
+if grep -q '"MemLimit,\*\.\*,1G~crash"' "$CO"; then
+    sed -i 's|    "MemLimit,\*\.\*,1G~crash",|    // TipOS: sem o default de MemLimit (parser sem sufixo de unidade).|' "$CO"
+fi
+
 # 2h. headers de plataforma (spin/single-core): nossos, se existirem
 if [ -d "$REPO/os_tipos/platform" ]; then
     cp "$REPO/os_tipos/platform/"*.hpp "$HS/os/tipos/" 2>/dev/null || true

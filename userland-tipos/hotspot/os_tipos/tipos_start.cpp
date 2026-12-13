@@ -139,6 +139,9 @@ extern "C" void tipos_start_c(unsigned long* sp) {
   opts[n++].optionString = const_cast<char*>("-XX:-ImplicitNullChecks");
   // imprime a stack trace Java se o initPhase2 falhar
   opts[n++].optionString = const_cast<char*>("-Xlog:init=debug");
+  // PerfMemory é stub no TipOS: sem perf data o Management::init não
+  // tenta criar as variáveis (management_init é o próximo bloqueio).
+  opts[n++].optionString = const_cast<char*>("-XX:-UsePerfData");
   JavaVMInitArgs args;
   args.version = JNI_VERSION_24;
   args.nOptions = n;
