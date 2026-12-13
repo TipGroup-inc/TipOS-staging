@@ -133,6 +133,14 @@ int os::extra_bang_size_in_bytes() {
   return 64;
 }
 
+#ifndef PRODUCT
+// O os_linux_x86 define isso só em debug (assert de alinhamento da stack).
+void os::verify_stack_alignment() {
+  assert(((intptr_t)os::current_stack_pointer() & (StackAlignmentInBytes - 1)) == 0,
+         "incorrect stack alignment");
+}
+#endif
+
 size_t os::_compiler_thread_min_stack_allowed = 48 * K;
 size_t os::_java_thread_min_stack_allowed = 40 * K;
 size_t os::_vm_internal_thread_min_stack_allowed = 64 * K;

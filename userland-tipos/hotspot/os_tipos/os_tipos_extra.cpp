@@ -72,12 +72,38 @@ void os::javaTimeSystemUTC(jlong& seconds, jlong& nanos) {
   nanos = ns % 1000000000;
 }
 
-// Sem RTC: a conversão de tempo civil é simplesmente "sem calendário".
+// Sem RTC: o "calendário" é o tempo desde o boot contado sobre 1970-01-01
+// (basta pro strftime do nome do log e pra data de início da VM).
+static void civil_from_days(long z, int* y, unsigned* m, unsigned* d) {
+  z += 719468;
+  const long era = (z >= 0 ? z : z - 146096) / 146097;
+  const unsigned doe = (unsigned)(z - era * 146097);
+  const unsigned yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+  const long yy = (long)yoe + era * 400;
+  const unsigned doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+  const unsigned mp = (5 * doy + 2) / 153;
+  *d = doy - (153 * mp + 2) / 5 + 1;
+  *m = mp < 10 ? mp + 3 : mp - 9;
+  *y = (int)(yy + (*m <= 2));
+}
+
 struct tm* os::localtime_pd(const time_t* clock, struct tm* res) {
-  (void)clock;
-  if (res != nullptr) {
-    for (size_t i = 0; i < sizeof(*res); i++) reinterpret_cast<char*>(res)[i] = 0;
-  }
+  if (res == nullptr) return nullptr;
+  long t = clock != nullptr ? (long)*clock : 0;
+  long days = t / 86400;
+  long rem = t % 86400;
+  if (rem < 0) { rem += 86400; days--; }
+  int y;
+  unsigned m, d;
+  civil_from_days(days, &y, &m, &d);
+  for (size_t i = 0; i < sizeof(*res); i++) reinterpret_cast<char*>(res)[i] = 0;
+  res->tm_sec = (int)(rem % 60);
+  res->tm_min = (int)((rem / 60) % 60);
+  res->tm_hour = (int)(rem / 3600);
+  res->tm_mday = (int)d;
+  res->tm_mon = (int)m - 1;
+  res->tm_year = y - 1900;
+  res->tm_wday = (int)(((days % 7) + 11) % 7); // 1970-01-01 era quinta
   return res;
 }
 struct tm* os::gmtime_pd(const time_t* clock, struct tm* res) { return os::localtime_pd(clock, res); }
@@ -414,3 +440,34 @@ asm(".globl _ZN2os29must_commit_stack_guard_pagesEv\n"
     ".set _ZN2os29must_commit_stack_guard_pagesEv, tipos_must_commit_stack_guard_pages");
 asm(".globl _ZN2os22map_stack_shadow_pagesEPh\n"
     ".set _ZN2os22map_stack_shadow_pagesEPh, tipos_map_stack_shadow_pages");
+
+// ---------------------------------------------------------------------------
+// Stubs que só o link fastdebug cobra (códigos de debug do HotSpot e rede
+// que o bring-up ainda não usa)
+// ---------------------------------------------------------------------------
+extern "C" int fegetround(void) { return 0; } // FE_TONEAREST
+void srand(unsigned) {}
+extern "C" unsigned long pthread_self(void) { return (unsigned long)tipos_abi::getpid(); }
+extern "C" int pthread_kill(unsigned long, int) { return 0; }
+
+extern "C" int socket(int, int, int) { return -1; }
+extern "C" int getaddrinfo(const char*, const char*, const struct addrinfo*, struct addrinfo**) { return -1; }
+extern "C" void freeaddrinfo(struct addrinfo*) {}
+extern "C" const char* gai_strerror(int) { return "gai error"; }
+
+ssize_t os::recv(int fd, char* buf, size_t nBytes, uint flags) {
+  (void)fd; (void)buf; (void)nBytes; (void)flags;
+  return -1;
+}
+ssize_t os::send(int fd, char* buf, size_t nBytes, uint flags) {
+  return os::raw_send(fd, buf, nBytes, flags);
+}
+ssize_t os::raw_send(int fd, char* buf, size_t nBytes, uint flags) {
+  (void)fd; (void)buf; (void)nBytes; (void)flags;
+  return -1;
+}
+ssize_t os::connect(int fd, struct sockaddr* him, socklen_t len) {
+  (void)fd; (void)him; (void)len;
+  return -1;
+}
+int os::socket_close(int fd) { (void)fd; return 0; }

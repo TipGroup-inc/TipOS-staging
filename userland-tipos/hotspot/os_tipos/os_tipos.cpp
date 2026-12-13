@@ -43,7 +43,12 @@ void os::init(void) {
   _ZN13defaultStream14_output_streamE = stdout;
 }
 
-jint os::init_2(void) { return JNI_OK; }
+jint os::init_2(void) {
+  // No Linux isso é feito no fim do os::init_2 (os_linux.cpp); sem isso o
+  // assert "Too early!" do Mutex dispara no fastdebug.
+  DEBUG_ONLY(os::set_mutex_init_done();)
+  return JNI_OK;
+}
 
 void os::init_system_properties_values() {
   // Sem launcher no TipOS: a raiz do "rootfs" é "/".

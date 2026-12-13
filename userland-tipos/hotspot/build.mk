@@ -29,6 +29,16 @@ CC      ?= gcc
 DEBUGFLAGS       ?= -DPRODUCT -DNDEBUG
 DEBUG_LEVEL_NAME ?= release
 
+# No fastdebug (-DASSERT) o adlc e os fontes gerados também são de debug:
+# o adlc decide pelo próprio #ifdef PRODUCT o que emitir.
+ifneq ($(findstring -DASSERT,$(DEBUGFLAGS)),)
+ADLC_DEFS   :=
+ADFILE_DEFS :=
+else
+ADLC_DEFS   := -DPRODUCT -DNDEBUG
+ADFILE_DEFS := -DPRODUCT -DNDEBUG
+endif
+
 DEFS := -DTIPOS -DAMD64 -D_LP64 -DVM_LITTLE_ENDIAN $(DEBUGFLAGS) -D_GNU_SOURCE \
         -DTARGET_ARCH_x86 -DTARGET_OS_tipos -DTARGET_COMPILER_gcc \
         -DINCLUDE_SUFFIX_OS=_tipos -DINCLUDE_SUFFIX_CPU=_x86 \
@@ -102,7 +112,7 @@ $(GEN)/jfrfiles/jfrEventIds.hpp: $(HS)/share/jfr/metadata/metadata.xml
 
 $(OUT)/tools/adlc: $(wildcard $(HS)/share/adlc/*.cpp) $(HS)/share/opto/opcodes.cpp
 	@mkdir -p $(OUT)/tools
-	$(CXX) -std=c++17 -fno-exceptions -O2 -DLINUX -DAMD64 -D_LP64 -DNDEBUG -DPRODUCT \
+	$(CXX) -std=c++17 -fno-exceptions -O2 -DLINUX -DAMD64 -D_LP64 $(ADLC_DEFS) \
 	  -I$(HS)/share -o $@ $(HS)/share/adlc/*.cpp $(HS)/share/opto/opcodes.cpp
 
 $(OUT)/support/all-ad-src.ad: $(HS)/cpu/x86/x86.ad $(HS)/cpu/x86/gc/g1/g1_x86_64.ad
@@ -112,7 +122,7 @@ $(OUT)/support/all-ad-src.ad: $(HS)/cpu/x86/x86.ad $(HS)/cpu/x86/gc/g1/g1_x86_64
 
 $(GEN)/adfiles/ad_x86.cpp: $(OUT)/tools/adlc $(OUT)/support/all-ad-src.ad
 	@mkdir -p $(GEN)/adfiles
-	$(OUT)/tools/adlc -D_GNU_SOURCE=1 -DAMD64=1 -D_LP64=1 -DNDEBUG -DPRODUCT \
+	$(OUT)/tools/adlc -D_GNU_SOURCE=1 -DAMD64=1 -D_LP64=1 $(ADLC_DEFS) \
 	  $(OUT)/support/all-ad-src.ad \
 	  -c$(GEN)/adfiles/ad_x86.cpp -h$(GEN)/adfiles/ad_x86.hpp \
 	  -a$(GEN)/adfiles/dfa_x86.cpp -v$(GEN)/adfiles/adGlobals_x86.hpp > $(OUT)/adlc.log 2>&1
@@ -181,6 +191,12 @@ $(OBJ)/os_cpu/%.o: $(HS)/os_cpu/%.cpp
 $(OBJ)/gensrc/%.o: $(GEN)/%.cpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(INC) -c -o $@ $<
+
+# Os fontes gerados pelo adlc exigem PRODUCT/NDEBUG (ele mesmo foi gerado
+# assim); mesmo no fastdebug eles compilam como produto.
+$(OBJ)/gensrc/adfiles/%.o: $(GEN)/adfiles/%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(INC) $(ADFILE_DEFS) -c -o $@ $<
 
 $(OBJ)/our/%.o: $(REPO)/os_tipos/%.cpp
 	@mkdir -p $(dir $@)

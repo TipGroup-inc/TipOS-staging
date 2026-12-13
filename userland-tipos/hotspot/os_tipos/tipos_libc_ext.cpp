@@ -14,6 +14,7 @@
 #include <sys/stat.h>
 #include <fcntl.h>
 #include <unistd.h>
+#include <time.h>
 #include <dirent.h>
 #include <new>
 
@@ -261,9 +262,36 @@ extern "C" char* strtok_r(char* s, const char* delim, char** save) {
 }
 
 extern "C" size_t strftime(char* s, size_t max, const char* fmt, const struct tm* tm) {
-  (void)fmt; (void)tm;
-  if (max) s[0] = 0;
-  return 0;
+  size_t n = 0;
+  if (max == 0) return 0;
+  auto put = [&](char c) { if (n + 1 < max) s[n++] = c; };
+  auto num = [&](int v, int w) {
+    char b[8];
+    int i = 8;
+    if (v == 0) b[--i] = '0';
+    while (v) { b[--i] = (char)('0' + v % 10); v /= 10; }
+    while (8 - i < w) b[--i] = '0';
+    while (i < 8) put(b[i++]);
+  };
+  for (; *fmt; fmt++) {
+    if (*fmt != '%') { put(*fmt); continue; }
+    fmt++;
+    switch (*fmt) {
+      case 'Y': num(tm->tm_year + 1900, 4); break;
+      case 'm': num(tm->tm_mon + 1, 2); break;
+      case 'd': num(tm->tm_mday, 2); break;
+      case 'H': num(tm->tm_hour, 2); break;
+      case 'M': num(tm->tm_min, 2); break;
+      case 'S': num(tm->tm_sec, 2); break;
+      case 'j': num(tm->tm_yday + 1, 3); break;
+      case 'p': put(tm->tm_hour < 12 ? 'A' : 'P'); put('M'); break;
+      case '%': put('%'); break;
+      case 0: fmt--; break;
+      default: put('%'); put(*fmt); break;
+    }
+  }
+  s[n] = 0;
+  return n;
 }
 extern "C" size_t wcsftime(void* s, size_t max, const void* fmt, const void* tm) {
   (void)fmt; (void)tm;
