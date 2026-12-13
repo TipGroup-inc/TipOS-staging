@@ -49,10 +49,23 @@ SRCS_CPP := $(foreach l,$(LIBS),$(wildcard $(JB)/share/native/$(l)/*.cpp) $(wild
 OBJS := $(patsubst $(JB)/%.c,$(OBJ)/%.o,$(SRCS_C)) \
         $(patsubst $(JB)/%.cpp,$(OBJ)/%.o,$(SRCS_CPP))
 
+# Tabela estatica nome->ponteiro dos simbolos globais: sem dlsym, o
+# NativeLookup do HotSpot consulta essa tabela via os::dll_lookup.
+GEN     := $(OUT)/gen
+JNI_TBL := $(GEN)/jni_native_table.o
+
 .PHONY: all
-all: $(OBJS)
-	ar rcs $(OUT)/libjavabase.a $(OBJS)
+all: $(OBJS) $(JNI_TBL)
+	ar rcs $(OUT)/libjavabase.a $(OBJS) $(JNI_TBL)
 	@echo "javabase: $(words $(OBJS)) objetos -> $(OUT)/libjavabase.a"
+
+$(GEN)/jni_native_table.cpp: $(OBJS) $(REPO)/scripts/gen-jni-native-table.py
+	@mkdir -p $(dir $@)
+	python3 $(REPO)/scripts/gen-jni-native-table.py $@ $(OBJS)
+
+$(JNI_TBL): $(GEN)/jni_native_table.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -c -o $@ $<
 
 $(OBJ)/%.o: $(JB)/%.c
 	@mkdir -p $(dir $@)

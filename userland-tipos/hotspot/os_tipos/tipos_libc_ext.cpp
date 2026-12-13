@@ -511,3 +511,127 @@ extern "C" void breakpoint() {}
 namespace std {
 const nothrow_t nothrow;
 }
+
+// ---------------------------------------------------------------------------
+// Stubs POSIX para o link estatico dos nativos do java.base.
+// A tabela de nativos (scripts/gen-jni-native-table.py) puxa todos os
+// objetos do libjava, e varios deles (ProcessImpl, NetworkInterface,
+// TimeZone_md, ...) referenciam funcoes POSIX que o TipOS freestanding
+// nao tem. O identificador C++ e unico e o label asm emite o nome POSIX,
+// evitando conflito com os headers.
+// ---------------------------------------------------------------------------
+extern "C" {
+// environ vazio (ProcessEnvironment_md itera sobre ele)
+static char* g_empty_environ[1] = { nullptr };
+char** tipos_environ __asm__("environ") = g_empty_environ;
+
+#define TIPOS_STUB_INT(name) \
+  int tipos_stub_##name() __asm__(#name); \
+  int tipos_stub_##name() { return -1; }
+#define TIPOS_STUB_PTR(name) \
+  void* tipos_stub_##name() __asm__(#name); \
+  void* tipos_stub_##name() { return nullptr; }
+
+TIPOS_STUB_INT(access)
+TIPOS_STUB_INT(bind)
+TIPOS_STUB_INT(chdir)
+TIPOS_STUB_INT(chmod)
+TIPOS_STUB_INT(connect)
+TIPOS_STUB_INT(dlclose)
+TIPOS_STUB_INT(dup2)
+TIPOS_STUB_INT(execve)
+TIPOS_STUB_INT(execvp)
+TIPOS_STUB_INT(fork)
+TIPOS_STUB_INT(fstat)
+TIPOS_STUB_INT(fsync)
+TIPOS_STUB_INT(getegid)
+TIPOS_STUB_INT(geteuid)
+TIPOS_STUB_INT(getgid)
+TIPOS_STUB_INT(gethostname)
+TIPOS_STUB_INT(getnameinfo)
+TIPOS_STUB_INT(getppid)
+int tipos_stub_getpid() __asm__("getpid");
+int tipos_stub_getpid() { return 1; }
+TIPOS_STUB_INT(getsockopt)
+TIPOS_STUB_INT(getuid)
+TIPOS_STUB_INT(inet_pton)
+TIPOS_STUB_INT(ioctl)
+int tipos_stub_isatty() __asm__("isatty");
+int tipos_stub_isatty() { return 0; }
+TIPOS_STUB_INT(kill)
+TIPOS_STUB_INT(lstat)
+TIPOS_STUB_INT(madvise)
+TIPOS_STUB_INT(mincore)
+TIPOS_STUB_INT(mkdir)
+TIPOS_STUB_INT(msync)
+TIPOS_STUB_INT(pathconf)
+TIPOS_STUB_INT(pipe)
+TIPOS_STUB_INT(posix_spawn)
+TIPOS_STUB_INT(recvfrom)
+TIPOS_STUB_INT(sendto)
+TIPOS_STUB_INT(setsockopt)
+TIPOS_STUB_INT(sigaction)
+TIPOS_STUB_INT(sigemptyset)
+TIPOS_STUB_INT(sigprocmask)
+TIPOS_STUB_INT(statvfs)
+TIPOS_STUB_INT(sysconf)
+TIPOS_STUB_INT(tcgetattr)
+TIPOS_STUB_INT(tcsetattr)
+TIPOS_STUB_INT(uname)
+TIPOS_STUB_INT(utimes)
+TIPOS_STUB_INT(vfork)
+TIPOS_STUB_INT(waitid)
+TIPOS_STUB_INT(waitpid)
+TIPOS_STUB_INT(JVM_RaiseSignal)
+TIPOS_STUB_INT(JVM_RegisterSignal)
+TIPOS_STUB_INT(os_getChildren)
+TIPOS_STUB_INT(os_getCmdlineAndUserInfo)
+TIPOS_STUB_INT(os_getParentPidAndTimings)
+TIPOS_STUB_INT(os_initNative)
+
+TIPOS_STUB_PTR(getpwuid)
+TIPOS_STUB_PTR(getpwuid_r)
+TIPOS_STUB_PTR(readdir)
+TIPOS_STUB_PTR(signal)
+static char g_cwd[512] = "/";
+char* tipos_stub_getcwd(char* buf, size_t n) __asm__("getcwd");
+char* tipos_stub_getcwd(char* buf, size_t n) {
+  if (!buf) return nullptr;
+  size_t l = strlen(g_cwd);
+  if (n <= l) return nullptr;
+  memcpy(buf, g_cwd, l + 1);
+  return buf;
+}
+char* tipos_stub_setlocale() __asm__("setlocale");
+char* tipos_stub_setlocale() { return const_cast<char*>("C"); }
+char* tipos_stub_nl_langinfo() __asm__("nl_langinfo");
+char* tipos_stub_nl_langinfo() { return const_cast<char*>(""); }
+TIPOS_STUB_PTR(localtime_r)
+TIPOS_STUB_PTR(gmtime_r)
+
+char* tipos_stub_strerror() __asm__("strerror");
+char* tipos_stub_strerror() { return const_cast<char*>("erro"); }
+
+long tipos_stub_readlink() __asm__("readlink");
+long tipos_stub_readlink() { return -1; }
+
+void tipos_stub_tzset() __asm__("tzset");
+void tipos_stub_tzset() {}
+
+int tipos_snprintf_chk(char* s, size_t maxlen, int flag, size_t slen,
+                      const char* fmt, ...) __asm__("__snprintf_chk");
+int tipos_snprintf_chk(char* s, size_t maxlen, int flag, size_t slen,
+                      const char* fmt, ...) {
+  (void)flag; (void)slen;
+  va_list ap; va_start(ap, fmt);
+  int r = tipos_vsnprintf(s, maxlen, fmt, ap);
+  va_end(ap);
+  return r;
+}
+
+int tipos_isoc23_fscanf(void* f, const char* fmt, ...) __asm__("__isoc23_fscanf");
+int tipos_isoc23_fscanf(void* f, const char* fmt, ...) { (void)f; (void)fmt; return -1; }
+
+void tipos_longjmp_chk(void* buf, int v) __asm__("__longjmp_chk");
+void tipos_longjmp_chk(void* buf, int v) { (void)buf; (void)v; for (;;) {} }
+} // extern "C"

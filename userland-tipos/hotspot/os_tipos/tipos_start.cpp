@@ -142,6 +142,8 @@ extern "C" void tipos_start_c(unsigned long* sp) {
   // PerfMemory é stub no TipOS: sem perf data o Management::init não
   // tenta criar as variáveis (management_init é o próximo bloqueio).
   opts[n++].optionString = const_cast<char*>("-XX:-UsePerfData");
+  // bring-up: modo interpretado (sem C1/C2) enquanto a VM nao fecha
+  opts[n++].optionString = const_cast<char*>("-Xint");
   JavaVMInitArgs args;
   args.version = JNI_VERSION_24;
   args.nOptions = n;
@@ -160,6 +162,19 @@ extern "C" void tipos_start_c(unsigned long* sp) {
     ::printf("tipos: JNI_OnLoad_libjava -> %d\n", (int)ov);
     jclass obj = env->FindClass("java/lang/Object");
     ::printf("tipos: FindClass(java/lang/Object) -> %p\n", (void*)obj);
+    // Executa código Java de verdade: Math.abs(-7) via JNI.
+    jclass math = env->FindClass("java/lang/Math");
+    if (math != nullptr) {
+      jmethodID abs_id = env->GetStaticMethodID(math, "abs", "(I)I");
+      if (abs_id != nullptr) {
+        jint v = env->CallStaticIntMethod(math, abs_id, (jint)-7);
+        ::printf("tipos: Math.abs(-7) = %d\n", (int)v);
+      } else {
+        ::printf("tipos: GetStaticMethodID(Math.abs) falhou\n");
+      }
+    } else {
+      ::printf("tipos: FindClass(java/lang/Math) falhou\n");
+    }
   }
   tipos_abi::exit(0);
 }

@@ -1160,27 +1160,34 @@ pub(crate) fn do_brk(addr: usize) -> usize {
         // região própria de centenas de MB abaixo do próximo ELF fixo;
         // os baixos (tipsh, X) ficam no teto pequeno pra não invadir as
         // arenas vizinhas, baka~ >_<
+        // 192 MB: a JVM (fastdebug) estourava os 64 MB antigos; o
+        // espaço entre o ELF alto e o próximo slot fixo (0x36000000)
+        // comporta. Processos baixos seguem no teto pequeno.
         let cap = if (*pcb).brk_base >= 0x2000_0000 {
-            64 * 1024 * 1024
+            192 * 1024 * 1024
         } else {
             BRK_MAX
         };
         if addr < (*pcb).brk_base || addr > (*pcb).brk_base + cap {
             return errno(-12);
         }
+        // O heap é compartilhado entre fork siblings (mesmo brk_base):
+        // usa o maior brk_end do grupo e propaga o novo. Sem isso o
+        // filho do fork (thread do HotSpot) zerava dados vivos do pai.
+        let effective_end = process::brk_sync(pcb, addr);
         // O Linux garante heap zerado: zera só o trecho recém-exposto
-        // [brk_end antigo, addr novo). Poupa CPU e touch dos 4 MB.
+        // [brk_end efetivo, addr novo). Poupa CPU e touch dos 4 MB.
         // Se o brk passou do limite de RAM (processo com imagem alta),
         // mapeia as páginas dinamicamente antes de escrever.
-        if addr > (*pcb).brk_end {
-            if !crate::paging::ensure_dynamic_range((*pcb).brk_end, addr - (*pcb).brk_end) {
+        if addr > effective_end {
+            if !crate::paging::ensure_dynamic_range(effective_end, addr - effective_end) {
                 return errno(-12);
             }
             unsafe {
                 core::ptr::write_bytes(
-                    (*pcb).brk_end as *mut u8,
+                    effective_end as *mut u8,
                     0,
-                    addr - (*pcb).brk_end,
+                    addr - effective_end,
                 );
             }
         }

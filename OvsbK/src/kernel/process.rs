@@ -776,6 +776,44 @@ pub unsafe fn find_pid(pid: usize) -> *mut PCB {
     core::ptr::null_mut()
 }
 
+/// Sincroniza o fim do heap (brk) entre PCBs que compartilham a mesma
+/// região (mesmo `brk_base`: fork siblings, que vivem no mesmo espaço
+/// de endereço). Devolve o fim efetivo ANTES da atualização e propaga
+/// `addr` para todos.
+///
+/// Por quê: o filho do fork herda uma CÓPIA de brk_end. Como o malloc
+/// (bump) do processo é global e compartilhado, o filho pode chamar
+/// brk() com um endereço que o pai já usava: o do_brk zerava
+/// [brk_end_antigo, addr) por cima de dados vivos do pai (bug real:
+/// OopMap zerado no C1, EXC vec=14 em 2026-12-13). Com o máximo do
+/// grupo, só zeramos o que ninguém entregou ainda.
+pub unsafe fn brk_sync(pcb: *mut PCB, addr: usize) -> usize {
+    if pcb.is_null() || (*pcb).brk_base == 0 {
+        return if pcb.is_null() { 0 } else { (*pcb).brk_end };
+    }
+    let base = (*pcb).brk_base;
+    // 1) maior brk_end do grupo
+    let mut group_end = (*pcb).brk_end;
+    let mut p = PROCESS_LIST;
+    while !p.is_null() {
+        if (*p).brk_base == base && (*p).brk_end > group_end {
+            group_end = (*p).brk_end;
+        }
+        p = (*p).next;
+    }
+    // 2) propaga o novo fim (só cresce)
+    if addr > group_end {
+        let mut p = PROCESS_LIST;
+        while !p.is_null() {
+            if (*p).brk_base == base && (*p).brk_end < addr {
+                (*p).brk_end = addr;
+            }
+            p = (*p).next;
+        }
+    }
+    group_end
+}
+
 /// Marca no PCB que ele referencia o bloco `addr` da arena anônima
 /// (brk/mmap). O exit/execve solta tudo pelo bitset (refcount).
 pub unsafe fn mem_track(pcb: *mut PCB, addr: usize) {

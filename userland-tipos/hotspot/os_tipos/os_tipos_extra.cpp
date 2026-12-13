@@ -230,13 +230,23 @@ void ZIP_InflateFully();
 void JDK_Canonicalize();
 }
 
+// Tabela estatica dos nativos JNI (scripts/gen-jni-native-table.py): no
+// link freestanding nao ha dlsym, entao o "process handle" padrao resolve
+// por ela.
+extern "C" {
+struct TiposJniNative { const char* name; void* fn; };
+extern const TiposJniNative tipos_jni_natives[];
+extern const unsigned long tipos_jni_natives_count;
+}
+
 void* os::dll_load(const char* name, char* ebuf, int ebuflen) {
   if (ebuf != nullptr && ebuflen > 0) ebuf[0] = '\0';
-  if (name != nullptr) {
-    if (strstr(name, "libjimage")) return reinterpret_cast<void*>(1);
-    if (strstr(name, "libzip")) return reinterpret_cast<void*>(2);
-    if (strstr(name, "libjava")) return reinterpret_cast<void*>(3);
-  }
+  // dll_load(NULL) = handle do processo principal (executavel).
+  if (name == nullptr) return reinterpret_cast<void*>(3);
+  if (strstr(name, "libjimage")) return reinterpret_cast<void*>(1);
+  if (strstr(name, "libzip")) return reinterpret_cast<void*>(2);
+  if (strstr(name, "libjava")) return reinterpret_cast<void*>(3);
+  if (strstr(name, "syslookup")) return reinterpret_cast<void*>(3);
   return nullptr;
 }
 void os::dll_unload(void* lib) { (void)lib; }
@@ -270,6 +280,11 @@ void* os::dll_lookup(void* handle, const char* name) {
     if (strcmp(name, "ZIP_InflateFully") == 0) return reinterpret_cast<void*>(ZIP_InflateFully);
   }
   if (handle == reinterpret_cast<void*>(3)) {
+    for (unsigned long i = 0; i < tipos_jni_natives_count; i++) {
+      if (strcmp(name, tipos_jni_natives[i].name) == 0) {
+        return tipos_jni_natives[i].fn;
+      }
+    }
     return os::lookup_function(name);
   }
   return nullptr;
@@ -357,7 +372,7 @@ bool os::message_box(const char* title, const char* message) {
 }
 void os::wait_for_keypress_at_exit() {}
 void os::shutdown() {}
-void* os::get_default_process_handle() { return nullptr; }
+void* os::get_default_process_handle() { return reinterpret_cast<void*>(3); }
 int os::fork_and_exec(const char* cmd) { (void)cmd; return -1; }
 int os::loadavg(double loadavg[], int nelem) {
   (void)loadavg; (void)nelem;
