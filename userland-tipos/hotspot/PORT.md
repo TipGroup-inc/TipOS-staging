@@ -127,3 +127,16 @@ confortável pede ~1 GiB de QEMU; dá pra apertar depois.
   HotSpot; `VM_LITTLE_ENDIAN`; `-XX:-ImplicitNullChecks` no bring-up.
 
 Nosso script: `patches/setup-tipos-tree.sh` (mesma ideia, TIPOS_ONLY).
+
+### Build fastdebug (asserts do HotSpot)
+
+O `build.mk` aceita uma saída separada e flags de debug sem sujar o build
+release:
+
+```sh
+make -f userland-tipos/hotspot/build.mk OUT=build/hotspot-dbg \
+     DEBUGFLAGS='-DASSERT -DDEBUG' DEBUG_LEVEL_NAME=fastdebug srcs wave -j4
+```
+
+Serve pra pegar invariantes quebradas com mensagem em vez de garimpar
+código gerado.

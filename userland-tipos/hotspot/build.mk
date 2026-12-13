@@ -17,13 +17,19 @@ JAVA_HOME_26  ?= $(wildcard $(HOME)/opt/jdk-26*)
 HS      := $(JDK_SRC)/src/hotspot
 JB      := $(JDK_SRC)/src/java.base
 REPO    := userland-tipos/hotspot
-OUT     := build/hotspot
+OUT     ?= build/hotspot
 GEN     := $(OUT)/gensrc
 OBJ     := $(OUT)/objs
 CXX     ?= g++
 CC      ?= gcc
 
-DEFS := -DTIPOS -DAMD64 -D_LP64 -DVM_LITTLE_ENDIAN -DPRODUCT -DNDEBUG -D_GNU_SOURCE \
+# Para build fastdebug (asserts do HotSpot):
+#   make -f ... OUT=build/hotspot-dbg DEBUGFLAGS='-DASSERT -DDEBUG' \
+#        DEBUG_LEVEL_NAME=fastdebug srcs wave -j4
+DEBUGFLAGS       ?= -DPRODUCT -DNDEBUG
+DEBUG_LEVEL_NAME ?= release
+
+DEFS := -DTIPOS -DAMD64 -D_LP64 -DVM_LITTLE_ENDIAN $(DEBUGFLAGS) -D_GNU_SOURCE \
         -DTARGET_ARCH_x86 -DTARGET_OS_tipos -DTARGET_COMPILER_gcc \
         -DINCLUDE_SUFFIX_OS=_tipos -DINCLUDE_SUFFIX_CPU=_x86 \
         -DINCLUDE_SUFFIX_COMPILER=_gcc \
@@ -40,7 +46,7 @@ DEFS := -DTIPOS -DAMD64 -D_LP64 -DVM_LITTLE_ENDIAN -DPRODUCT -DNDEBUG -D_GNU_SOU
         -DVERSION_SPECIFICATION='"26"' -DVERSION_DATE='""' \
         -DVERSION_SUFFIX='""' -DVENDOR_VERSION_STRING='"TipOS"' \
         -DVERSION_CLASSFILE_MAJOR=70 -DVERSION_CLASSFILE_MINOR=0 \
-        -DHOTSPOT_VERSION_STRING='"26.0.2.1"' -DDEBUG_LEVEL='"release"' \
+        -DHOTSPOT_VERSION_STRING='"26.0.2.1"' -DDEBUG_LEVEL='"$(DEBUG_LEVEL_NAME)"' \
         -DCPU='"amd64"' -DHOTSPOT_BUILD_TIME='"2026"' -DJVM_VARIANT='"tipos"'
 
 CXXFLAGS := -std=c++17 -O2 -g \
