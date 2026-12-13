@@ -420,19 +420,30 @@ extern "C" int pthread_mutex_unlock(void* m) {
 }
 extern "C" int pthread_mutex_destroy(void*) { return 0; }
 extern "C" int pthread_cond_init(void* c, const void*) { *(int*)c = 0; return 0; }
+// Condvar estilo futex: a palavra da condição conta os sinais. O wait
+// SOLTA o mutex enquanto dorme (sem isso, quem sinaliza nunca pega o
+// lock) e o signal INCREMENTA a palavra antes de acordar (sem isso o
+// wakeup se perde entre a leitura e o futex(WAIT) - deadlock do JIT).
 extern "C" int pthread_cond_wait(void* c, void* m) {
-  (void)m;
   volatile int* p = static_cast<volatile int*>(c);
-  int v = *p;
-  tipos_abi::futex((uint32_t*)p, 0 /*WAIT*/, (uint32_t)v, nullptr);
+  int v = *p; // lê com o mutex preso
+  pthread_mutex_unlock(m);
+  while (*p == v) {
+    tipos_abi::futex((uint32_t*)p, 0 /*WAIT*/, (uint32_t)v, nullptr);
+  }
+  pthread_mutex_lock(m);
   return 0;
 }
 extern "C" int pthread_cond_signal(void* c) {
-  tipos_abi::futex(static_cast<uint32_t*>(c), 1 /*WAKE*/, 1, nullptr);
+  volatile int* p = static_cast<volatile int*>(c);
+  __atomic_add_fetch(p, 1, __ATOMIC_RELEASE);
+  tipos_abi::futex((uint32_t*)p, 1 /*WAKE*/, 1, nullptr);
   return 0;
 }
 extern "C" int pthread_cond_broadcast(void* c) {
-  tipos_abi::futex(static_cast<uint32_t*>(c), 1 /*WAKE*/, 0x7fffffff, nullptr);
+  volatile int* p = static_cast<volatile int*>(c);
+  __atomic_add_fetch(p, 1, __ATOMIC_RELEASE);
+  tipos_abi::futex((uint32_t*)p, 1 /*WAKE*/, 0x7fffffff, nullptr);
   return 0;
 }
 extern "C" int pthread_cond_destroy(void*) { return 0; }
