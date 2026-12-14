@@ -1338,6 +1338,14 @@ fn ioctl_pty_master(master_ep: usize, cmd: usize, arg: usize) -> u64 {
     const TIOCSPTLCK: usize = 0x40045431;
     const TIOCGWINSZ: usize = 0x5413;
     const TIOCSWINSZ: usize = 0x5414;
+    const TIOCGPGRP: usize = 0x540F;
+    const TIOCSPGRP: usize = 0x5410;
+    const TCGETS: usize = 0x5401;
+    const TCSETS: usize = 0x5402;
+    const TCSETSW: usize = 0x5403;
+    const TCSETSF: usize = 0x5404;
+    const FIONREAD: usize = 0x541B;
+    const TCFLSH: usize = 0x540B;
     match cmd {
         TIOCGPTN => {
             let n = match crate::pty::pty_num_for_master(master_ep) {
@@ -1368,8 +1376,60 @@ fn ioctl_pty_master(master_ep: usize, cmd: usize, arg: usize) -> u64 {
             }
             0
         }
+        // O st tambem faz tcgetattr/tcsetattr no MASTER (o Linux aceita).
+        TCGETS => {
+            fill_termios(arg, master_ep);
+            0
+        }
+        TCSETS | TCSETSW | TCSETSF => 0,
+        // Grupo de processos em primeiro plano: aceita (job control).
+        TIOCGPGRP => {
+            if arg != 0 && syscall::user_range_ok(arg, 4) {
+                w32(arg, 0, 1);
+            }
+            0
+        }
+        TIOCSPGRP => 0,
+        // Nao rastreamos bytes pendentes: 0 (nada a ler) e seguro.
+        FIONREAD => {
+            if arg != 0 && syscall::user_range_ok(arg, 4) {
+                w32(arg, 0, 0);
+            }
+            0
+        }
+        TCFLSH => 0,
         _ => errno(-25),
     }
+}
+
+/// struct termios padrao (60 bytes) de um pty: icanon+echo, 38400.
+/// Usado pelo TCGETS tanto no slave quanto no master (o st le os dois).
+fn fill_termios(arg: usize, ep: usize) {
+    if arg == 0 || !syscall::user_range_ok(arg, 60) {
+        return;
+    }
+    for i in 0..60 {
+        w8(arg, i, 0);
+    }
+    // c_iflag = BRKINT|ICRNL|IXON (0x500), c_oflag = OPOST|ONLCR
+    // (o armazenado no pty: o shell le e devolve no TCSETS),
+    // c_cflag = CS8|CREAD|B38400 (0x1CB), c_lflag = ICANON|ECHO|ISIG.
+    // Valores do Linux.
+    w32(arg, 0, 0x500); // c_iflag
+    w32(arg, 4, crate::pty::pty_oflag(ep)); // c_oflag
+    w32(arg, 8, 0x1CB); // c_cflag
+    w32(arg, 12, 0xA3B); // c_lflag
+    w8(arg, 16, 0); // c_line
+    // c_cc: VINTR, VQUIT, VERASE, VKILL, VEOF, VTIME, VMIN, VSTART, VSTOP
+    w8(arg, 17, 3);
+    w8(arg, 18, 28);
+    w8(arg, 19, 127);
+    w8(arg, 20, 21);
+    w8(arg, 21, 4);
+    w8(arg, 22, 0);
+    w8(arg, 23, 1);
+    w8(arg, 25, 17);
+    w8(arg, 26, 19);
 }
 
 /// ioctls do pty slave (/dev/pts/N): TIOCSCTTY (no-op), TCGETS/TCSETS
@@ -1382,37 +1442,28 @@ fn ioctl_pty_slave(slave_ep: usize, cmd: usize, arg: usize) -> u64 {
     const TCSETSF: usize = 0x5404;
     const TIOCGWINSZ: usize = 0x5413;
     const TIOCSWINSZ: usize = 0x5414;
+    const TIOCGPGRP: usize = 0x540F;
+    const TIOCSPGRP: usize = 0x5410;
+    const FIONREAD: usize = 0x541B;
+    const TCFLSH: usize = 0x540B;
     match cmd {
         TIOCSCTTY => 0, // no-op: um so terminal, sem sessoes
-        TCGETS => {
-            // struct termios (60 bytes): c_iflag/c_oflag/c_cflag/
-            // c_lflag + c_line + c_cc[19]. Padrao: icanon+echo, 38400.
-            if arg != 0 && syscall::user_range_ok(arg, 60) {
-                for i in 0..60 {
-                    w8(arg, i, 0);
-                }
-                // c_iflag = BRKINT|ICRNL|IXON (0x500), c_oflag = OPOST|
-                // ONLCR (0x3, o armazenado no pty — o ash le e devolve
-                // no TCSETS), c_cflag = CS8|CREAD (0x1CB), c_lflag =
-                // ICANON|ECHO|ISIG (0x8A3B & 0xFFFF = 0xA3B).
-                // Valores do Linux.
-                w32(arg, 0, 0x500); // c_iflag
-                w32(arg, 4, crate::pty::pty_oflag(slave_ep)); // c_oflag
-                w32(arg, 8, 0x1CB); // c_cflag (B38400|CS8|CREAD)
-                w32(arg, 12, 0xA3B); // c_lflag (ISIG|ICANON|ECHO|...)
-                w8(arg, 16, 0); // c_line
-                // c_cc: VINTR=3, VQUIT=28, VERASE=127, VKILL=21,
-                // VEOF=4, VTIME=0, VMIN=1, VSTART=17, VSTOP=19.
-                w8(arg, 17, 3); // VINTR
-                w8(arg, 18, 28); // VQUIT
-                w8(arg, 19, 127); // VERASE
-                w8(arg, 20, 21); // VKILL
-                w8(arg, 21, 4); // VEOF
-                w8(arg, 22, 0); // VTIME
-                w8(arg, 23, 1); // VMIN
-                w8(arg, 25, 17); // VSTART (cc[8])
-                w8(arg, 26, 19); // VSTOP (cc[9])
+        TIOCGPGRP => {
+            if arg != 0 && syscall::user_range_ok(arg, 4) {
+                w32(arg, 0, 1);
             }
+            0
+        }
+        TIOCSPGRP => 0,
+        FIONREAD => {
+            if arg != 0 && syscall::user_range_ok(arg, 4) {
+                w32(arg, 0, 0);
+            }
+            0
+        }
+        TCFLSH => 0,
+        TCGETS => {
+            fill_termios(arg, slave_ep);
             0
         }
         TCSETS | TCSETSW | TCSETSF => {
