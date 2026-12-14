@@ -444,9 +444,42 @@ extern "C" char* getenv(const char* name) { (void)name; return nullptr; }
 // ---------------------------------------------------------------------------
 // math que faltou
 // ---------------------------------------------------------------------------
-extern "C" double round(double x) { return __builtin_round(x); }
-extern "C" double scalbn(double x, int n) { return __builtin_scalbn(x, n); }
-extern "C" double frexp(double x, int* e) { return __builtin_frexp(x, e); }
+// CUIDADO: __builtin_round/scalbn/frexp NÃO são instruções no x86-64 basico;
+// o GCC os baixa para uma chamada à própria função de biblioteca de mesmo
+// nome. Dentro da definição delas isso vira `jmp self` (recursão infinita
+// por tail call - o C2 do JVM travava chamando frexp no parser!). Implementa
+// de verdade.
+extern "C" double round(double x) {
+  if (__builtin_isnan(x) || __builtin_isinf(x)) return x;
+  double ax = x < 0 ? -x : x;
+  if (ax >= 4503599627370496.0) return x; // >= 2^52: já inteiro
+  double t = (double)(long long)ax;
+  if (ax - t >= 0.5) t += 1.0;
+  return x < 0 ? -t : t;
+}
+static double pow2i(int n) { // 2^n para |n| <= 1022
+  union { uint64_t u; double d; } v;
+  v.u = ((uint64_t)(1023 + n)) << 52;
+  return v.d;
+}
+extern "C" double scalbn(double x, int n) {
+  if (x == 0.0 || __builtin_isnan(x) || __builtin_isinf(x)) return x;
+  while (n > 1000) { x *= pow2i(1000); n -= 1000; }
+  while (n < -1000) { x *= pow2i(-1000); n += 1000; }
+  return x * pow2i(n);
+}
+extern "C" double frexp(double x, int* e) {
+  if (__builtin_isnan(x) || __builtin_isinf(x) || x == 0.0) {
+    if (e) *e = 0;
+    return x;
+  }
+  int exp = 0;
+  double ax = x < 0 ? -x : x;
+  while (ax >= 1.0) { ax *= 0.5; exp++; }
+  while (ax < 0.5) { ax *= 2.0; exp--; }
+  if (e) *e = exp;
+  return x < 0 ? -ax : ax;
+}
 extern "C" float fmaf(float a, float b, float c) { return a * b + c; }
 extern "C" float fmodf(float a, float b) { return __builtin_fmodf(a, b); }
 extern "C" float log2f(float x) { return (float)__builtin_log2((double)x); }
