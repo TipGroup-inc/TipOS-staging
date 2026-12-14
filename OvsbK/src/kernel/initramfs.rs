@@ -76,6 +76,20 @@ pub static FILES: &[InitFile] = &[
         data: b"root:x:0:0:root:/home/user:/bin/sh\nuser:x:1000:1000:user:/home/user:/bin/sh\n",
     },
     InitFile {
+        // Base de locales do X (ver build.rs): alias do C.UTF-8, mapa
+        // locale -> XLC_LOCALE e o XLC_LOCALE do en_US.UTF-8.
+        path: "/share/X11/locale/locale.alias",
+        data: include_bytes!(env!("TIPOS_XLOCALE_ALIAS")),
+    },
+    InitFile {
+        path: "/share/X11/locale/locale.dir",
+        data: include_bytes!(env!("TIPOS_XLOCALE_DIR")),
+    },
+    InitFile {
+        path: "/share/X11/locale/en_US.UTF-8/XLC_LOCALE",
+        data: include_bytes!(env!("TIPOS_XLC_LOCALE")),
+    },
+    InitFile {
         // Fontconfig mínimo do TipOS: sem /usr, as fontes ficam em
         // /share/fonts e o cache vai pro /tmp (gravável), baka~ >_<
         // O shell exporta FONTCONFIG_FILE apontando pra cá.

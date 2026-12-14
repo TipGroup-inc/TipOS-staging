@@ -176,6 +176,17 @@ fn main() {
     );
     // modules: jimage com o java.base (gerado por scripts/make-jimage.py).
     let modules = pick_file(&[&tipos_root.join("build/modules")], &out_dir, "build/modules");
+    // Base de locales do X: o musl reporta C.UTF-8; o libX11 abre
+    // locale.alias + locale.dir e carrega o XLC_LOCALE do locale mapeado.
+    // Sem esses arquivos ele reclama "X does not support locale C.UTF-8".
+    let xlocale_dir = Path::new(&manifest_dir).join("../rootfs-extra/share/X11/locale");
+    let xlocale_alias = pick_file(&[&xlocale_dir.join("locale.alias")], &out_dir, "locale.alias");
+    let xlocale_dirfile = pick_file(&[&xlocale_dir.join("locale.dir")], &out_dir, "locale.dir");
+    let xlc_locale = pick_file(
+        &[&xlocale_dir.join("en_US.UTF-8/XLC_LOCALE")],
+        &out_dir,
+        "XLC_LOCALE",
+    );
     // wallpaper do X (logo do TipOS composto)
     let wallpaper = pick_file(
         &[&Path::new(&manifest_dir).join("../assets/tipos-wallpaper.png")],
@@ -194,8 +205,11 @@ fn main() {
     println!("cargo:rustc-env=TIPOS_MODULES={}", modules.display());
     println!("cargo:rustc-env=TIPOS_HELLO={}", hello_src.display());
     println!("cargo:rustc-env=TIPOS_WALLPAPER={}", wallpaper.display());
+    println!("cargo:rustc-env=TIPOS_XLOCALE_ALIAS={}", xlocale_alias.display());
+    println!("cargo:rustc-env=TIPOS_XLOCALE_DIR={}", xlocale_dirfile.display());
+    println!("cargo:rustc-env=TIPOS_XLC_LOCALE={}", xlc_locale.display());
     println!("cargo:rerun-if-env-changed=TIPOS_USERLAND");
-    for p in [&shell_data, &fvwm_config, &init_script, &sigtest, &futextest, &jvm, &ptyshell, &modules, &hello_src, &wallpaper] {
+    for p in [&shell_data, &fvwm_config, &init_script, &sigtest, &futextest, &jvm, &ptyshell, &modules, &hello_src, &wallpaper, &xlocale_alias, &xlocale_dirfile, &xlc_locale] {
         println!("cargo:rerun-if-changed={}", p.display());
     }
 }
