@@ -71,7 +71,7 @@ export DISPLAY=:0
 EOF
 
 cat > "$STAGE/etc/passwd" <<'EOF'
-root:x:0:0:root:/root:/bin/sh
+root:x:0:0:root:/home/user:/bin/sh
 user:x:1000:1000:user:/home/user:/bin/sh
 EOF
 

@@ -21,6 +21,9 @@ ASM_SOURCES := $(shell find src -name '*.asm' 2>/dev/null) src/boot/linker.ld
 # o kernel e a ISO bootou o shell antigo). No TipOS os ELFs vem do
 # overlay userland-tipos/ (tipsh) e do repo irmao OvsbOs.
 USERLAND_ELFS := $(shell ls ../userland-tipos/build/*.elf ../OvsbOs/userland/build/*.elf 2>/dev/null)
+# Dados do overlay do TipOS embutidos no initramfs (include_bytes! direto):
+# mudam sem gerar ELF novo, então entram na dependência do kernel.
+OVERLAY_DATA := $(shell ls ../userland-tipos/etc-init 2>/dev/null)
 
 .PHONY: all kernel check clean
 
@@ -33,7 +36,7 @@ check:
 
 # Compila o Rust e move o ELF para build/kernel.elf (raiz nunca suja).
 # Sem userland aqui, o initramfs fica vazio (modo stub, ver build.rs).
-$(KERNEL): $(RUST_SOURCES) $(ASM_SOURCES) $(USERLAND_ELFS)
+$(KERNEL): $(RUST_SOURCES) $(ASM_SOURCES) $(USERLAND_ELFS) $(OVERLAY_DATA)
 	cargo build --release
 	mkdir -p $(BUILD_DIR)
 	cp $(KERNEL_BIN) $(KERNEL)

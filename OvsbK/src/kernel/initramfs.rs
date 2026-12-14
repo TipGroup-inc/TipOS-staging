@@ -70,8 +70,10 @@ pub static FILES: &[InitFile] = &[
         path: "/etc/passwd",
         // Minimo p/ getpwuid(0): o st (execsh) e o ash chamam
         // getpwuid(getuid()) e morrem sem ele ("getpwuid: No such
-        // file or directory"). Fonte: userland/passwd.txt.
-        data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/passwd.txt")),
+        // file or directory"). O home do root e /home/user: /root nao
+        // existe no initramfs e o `cd` sem argumento (que usa pw_dir)
+        // falhava, baka~ >_<
+        data: b"root:x:0:0:root:/home/user:/bin/sh\nuser:x:1000:1000:user:/home/user:/bin/sh\n",
     },
     InitFile {
         // Fontconfig mínimo do TipOS: sem /usr, as fontes ficam em
