@@ -9,6 +9,12 @@
 
 BUILD_DIR := build
 CC        ?= gcc
+# toolchain musl do host (tools/setup-musl.sh) para o cliente X
+MUSL_PREFIX ?= $(HOME)/.local/tipos-musl
+MUSL_CC     ?= $(MUSL_PREFIX)/bin/musl-gcc
+# runtime X11 do repo (assets/x11-runtime.tar.gz extraido no rootfs)
+X11INC ?= $(CURDIR)/../build/rootfs/include
+X11LIB ?= $(CURDIR)/../rootfs-extra/lib
 
 # Mesmas flags do userland do OvsbOs (ELF64 estático, sem libc do host).
 CFLAGS := -nostdlib -static -no-pie -Os -fno-stack-protector \
@@ -17,7 +23,7 @@ CFLAGS := -nostdlib -static -no-pie -Os -fno-stack-protector \
 
 .PHONY: all clean
 
-all: $(BUILD_DIR)/tipsh.elf $(BUILD_DIR)/sigtest.elf $(BUILD_DIR)/futextest.elf
+all: $(BUILD_DIR)/tipsh.elf $(BUILD_DIR)/sigtest.elf $(BUILD_DIR)/futextest.elf $(BUILD_DIR)/xwallpaper.elf
 
 # Base 0x03000000 igual à do shell original: o carregador ELF do kernel
 # carrega os segmentos PT_LOAD no p_vaddr, sem CR3 separado.
@@ -35,6 +41,13 @@ $(BUILD_DIR)/sigtest.elf: tests/sigtest.c link.ld
 $(BUILD_DIR)/futextest.elf: tests/futextest.c link.ld
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(CFLAGS) -Ttext=0x02B00000 -T link.ld -o $@ tests/futextest.c
+
+# xwallpaper: cliente X minimo que instala o logo como fundo da raiz
+# (RetainPermanent: o pixmap sobrevive ao fim do processo).
+$(BUILD_DIR)/xwallpaper.elf: wallpaper/xwallpaper.c wallpaper/stb_image.h
+	@mkdir -p $(BUILD_DIR)
+	$(MUSL_CC) -static -O2 -o $@ wallpaper/xwallpaper.c \
+	    -I$(X11INC) -L$(X11LIB) -lX11 -lX11-xcb -lxcb -lXau -lXdmcp
 
 clean:
 	rm -rf $(BUILD_DIR)

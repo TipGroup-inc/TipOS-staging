@@ -305,6 +305,8 @@ pub extern "C" fn kmain(_magic: u32, mb_info: u32) -> ! {
         if vesa_rc == 0 {
             drivers::vesa::draw_test_pattern();
             serial_write_str("Fase 4 ~ fb test pattern OK, kyun!\n");
+            drivers::vesa::draw_boot_logo();
+            serial_write_str("Fase 4 ~ logo de boot desenhado, kyun!\n");
         }
 
         // Requisito de RAM do desktop: desde o carregamento dinâmico de

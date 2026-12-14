@@ -353,6 +353,37 @@ pub fn draw_test_pattern() {
     let _ = flush();
 }
 
+/// Logo de boot (384x384 XRGB u32 little-endian, gerado por
+/// tools/convert-logo.sh a partir do tipOSLogo.webp), centralizado no
+/// framebuffer.
+pub fn draw_boot_logo() {
+    const W: usize = 384;
+    const H: usize = 384;
+    static LOGO: &[u8; W * H * 4] = include_bytes!("logo_384.rgb32");
+    unsafe {
+        if !FB_READY || FB.addr == 0 {
+            return;
+        }
+        let fw = FB.width as usize;
+        let fh = FB.height as usize;
+        let pitch = (FB.pitch as usize) / 4;
+        if fw < W || fh < H {
+            return;
+        }
+        let ox = (fw - W) / 2;
+        let oy = (fh - H) / 2;
+        let fb = FB.addr as *mut u32;
+        let px = LOGO.as_ptr() as *const u32;
+        for y in 0..H {
+            for x in 0..W {
+                let c = core::ptr::read_unaligned(px.add(y * W + x));
+                *fb.add((oy + y) * pitch + ox + x) = c;
+            }
+        }
+    }
+    let _ = flush();
+}
+
 /// Escreve um pixel (usado pelo cursor do mouse em software, quando
 /// nao ha cursor de hardware). Sem clip fora do fb.
 pub fn put_pixel(x: i32, y: i32, color: u32) {
