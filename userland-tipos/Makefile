@@ -23,7 +23,7 @@ CFLAGS := -nostdlib -static -no-pie -Os -fno-stack-protector \
 
 .PHONY: all clean
 
-all: $(BUILD_DIR)/tipsh.elf $(BUILD_DIR)/sigtest.elf $(BUILD_DIR)/futextest.elf $(BUILD_DIR)/xwallpaper.elf
+all: $(BUILD_DIR)/tipsh.elf $(BUILD_DIR)/sigtest.elf $(BUILD_DIR)/futextest.elf $(BUILD_DIR)/ptyshell.elf $(BUILD_DIR)/xwallpaper.elf
 
 # Base 0x03000000 igual à do shell original: o carregador ELF do kernel
 # carrega os segmentos PT_LOAD no p_vaddr, sem CR3 separado.
@@ -41,6 +41,12 @@ $(BUILD_DIR)/sigtest.elf: tests/sigtest.c link.ld
 $(BUILD_DIR)/futextest.elf: tests/futextest.c link.ld
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(CFLAGS) -Ttext=0x02B00000 -T link.ld -o $@ tests/futextest.c
+
+# ptyshell: diagnostico do "st sem shell" — roda /bin/sh -i num pty e
+# dumpa no serial o que voltar. Base 0x02C00000.
+$(BUILD_DIR)/ptyshell.elf: tests/ptyshell.c link.ld
+	@mkdir -p $(BUILD_DIR)
+	$(CC) $(CFLAGS) -Ttext=0x02C00000 -T link.ld -o $@ tests/ptyshell.c
 
 # xwallpaper: cliente X minimo que instala o logo como fundo da raiz
 # (RetainPermanent: o pixmap sobrevive ao fim do processo).

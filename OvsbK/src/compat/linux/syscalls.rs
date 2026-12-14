@@ -1387,9 +1387,18 @@ fn ioctl_pty_master(master_ep: usize, cmd: usize, arg: usize) -> u64 {
         }
         // Grupo de processos em primeiro plano (job control): guarda o
         // pid que o shell/terminal setar e devolve no TIOCGPGRP.
+        // Adoção: sem sessão/controlling-terminal, o grupo começa 0 e o
+        // ash faz `while (tcgetpgrp != getpgrp) kill(SIGTTIN)` para
+        // sempre (o kernel não entrega o sinal). O primeiro processo
+        // que pergunta vira o foreground (equivale ao TIOCSCTTY).
         TIOCGPGRP => {
             if arg != 0 && syscall::user_range_ok(arg, 4) {
-                w32(arg, 0, crate::pty::pty_fg_pid(master_ep) as u32);
+                let mut pid = crate::pty::pty_fg_pid(master_ep);
+                if pid == 0 {
+                    pid = crate::process::current_pid();
+                    crate::pty::pty_set_fg_pid(master_ep, pid);
+                }
+                w32(arg, 0, pid as u32);
             }
             0
         }
@@ -1464,10 +1473,20 @@ fn ioctl_pty_slave(slave_ep: usize, cmd: usize, arg: usize) -> u64 {
     const FIONREAD: usize = 0x541B;
     const TCFLSH: usize = 0x540B;
     match cmd {
-        TIOCSCTTY => 0, // no-op: um so terminal, sem sessoes
+        // Controlling terminal: sem sessões de verdade, mas o caller
+        // vira o grupo em primeiro plano (o ash espera isso do tty).
+        TIOCSCTTY => {
+            crate::pty::pty_set_fg_pid(slave_ep, crate::process::current_pid());
+            0
+        }
         TIOCGPGRP => {
             if arg != 0 && syscall::user_range_ok(arg, 4) {
-                w32(arg, 0, crate::pty::pty_fg_pid(slave_ep) as u32);
+                let mut pid = crate::pty::pty_fg_pid(slave_ep);
+                if pid == 0 {
+                    pid = crate::process::current_pid();
+                    crate::pty::pty_set_fg_pid(slave_ep, pid);
+                }
+                w32(arg, 0, pid as u32);
             }
             0
         }

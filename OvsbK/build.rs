@@ -168,6 +168,12 @@ fn main() {
         pick_file(&[&tipos_root.join("build/futextest.elf")], &out_dir, "build/futextest.elf");
     // jvm: libjvm linkado (stripped) p/ o bring-up do HotSpot no TipOS.
     let jvm = pick_file(&[&tipos_root.join("build/jvm.elf")], &out_dir, "build/jvm.elf");
+    // ptyshell: diagnostico do shell rodando num pty (st sem shell).
+    let ptyshell = pick_file(
+        &[&tipos_root.join("build/ptyshell.elf")],
+        &out_dir,
+        "build/ptyshell.elf",
+    );
     // modules: jimage com o java.base (gerado por scripts/make-jimage.py).
     let modules = pick_file(&[&tipos_root.join("build/modules")], &out_dir, "build/modules");
     // wallpaper do X (logo do TipOS composto)
@@ -184,11 +190,12 @@ fn main() {
     println!("cargo:rustc-env=TIPOS_SIGTEST={}", sigtest.display());
     println!("cargo:rustc-env=TIPOS_FUTEXTEST={}", futextest.display());
     println!("cargo:rustc-env=TIPOS_JVM={}", jvm.display());
+    println!("cargo:rustc-env=TIPOS_PTYSHELL={}", ptyshell.display());
     println!("cargo:rustc-env=TIPOS_MODULES={}", modules.display());
     println!("cargo:rustc-env=TIPOS_HELLO={}", hello_src.display());
     println!("cargo:rustc-env=TIPOS_WALLPAPER={}", wallpaper.display());
     println!("cargo:rerun-if-env-changed=TIPOS_USERLAND");
-    for p in [&shell_data, &fvwm_config, &init_script, &sigtest, &futextest, &jvm, &modules, &hello_src, &wallpaper] {
+    for p in [&shell_data, &fvwm_config, &init_script, &sigtest, &futextest, &jvm, &ptyshell, &modules, &hello_src, &wallpaper] {
         println!("cargo:rerun-if-changed={}", p.display());
     }
 }

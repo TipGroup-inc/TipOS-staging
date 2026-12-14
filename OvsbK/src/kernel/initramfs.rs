@@ -107,6 +107,11 @@ pub static FILES: &[InitFile] = &[
         path: "/bin/jvm",
         data: include_bytes!(env!("TIPOS_JVM")),
     },
+    InitFile {
+        // Diagnostico do "st sem shell": /bin/sh -i num pty, dump no serial.
+        path: "/bin/ptyshell",
+        data: include_bytes!(env!("TIPOS_PTYSHELL")),
+    },
     // Marcadores das bibliotecas "embutidas" no libjvm: o HotSpot procura
     // o arquivo no disco antes de chamar dll_load (os::stat). Como o
     // java.base está linkado dentro do libjvm, basta existir o nome -

@@ -426,6 +426,12 @@ static void run_command(char *line) {
         long r = sys_execve("/bin/ptytest", argv);
         print("execve /bin/ptytest falhou\n");
         (void)r;
+    } else if (streq(line, "ptyshell")) {
+        // Diagnostico do "st sem shell": /bin/sh -i rodando num pty.
+        char *argv[] = { "/bin/ptyshell", NULL };
+        long r = sys_execve("/bin/ptyshell", argv);
+        print("execve /bin/ptyshell falhou\n");
+        (void)r;
     } else if (streq(line, "ptyio")) {
         // Teste do caminho de dados do pty (master->slave->cat->master).
         char *argv[] = { "/bin/ptyio", NULL };

@@ -267,29 +267,36 @@ fn write_all_blocking(ep: usize, data: &[u8]) {
 /// Disciplina de linha na entrada do master (o que o st escreve quando o
 /// usuario digita). Devolve os bytes do user consumidos.
 pub fn pty_input(master_ep: usize, data: &[u8]) -> usize {
-    let mut to_slave = [0u8; 4096];
-    let mut tlen = 0usize;
-    let mut echo = [0u8; 4096];
-    let mut elen = 0usize;
-    let slave_ep;
-    {
-        let mut ptys = PTYS.lock();
-        let mut idx = None;
-        for (i, p) in ptys.iter().enumerate() {
-            if p.used && p.master_ep == master_ep {
-                idx = Some(i);
-                break;
+    // CUIDADO: stack de kernel = 8 KB por processo. Nada de buffers de
+    // 4 KB aqui (a versao anterior usava 2x4096 e estourava por cima da
+    // stack de kernel do vizinho: FRAME-CORRUPT-ALL pid=3 apos cur=4).
+    // Processa em blocos de 128 bytes com buffers de 512.
+    let mut off = 0usize;
+    while off < data.len() {
+        let chunk = core::cmp::min(128, data.len() - off);
+        let mut to_slave = [0u8; 512];
+        let mut tlen = 0usize;
+        let mut echo = [0u8; 512];
+        let mut elen = 0usize;
+        let slave_ep;
+        {
+            let mut ptys = PTYS.lock();
+            let mut idx = None;
+            for (i, p) in ptys.iter().enumerate() {
+                if p.used && p.master_ep == master_ep {
+                    idx = Some(i);
+                    break;
+                }
             }
-        }
-        let i = match idx {
-            Some(i) => i,
-            None => return 0,
-        };
-        slave_ep = ptys[i].slave_ep;
-        let canon = ptys[i].lflag & ICANON != 0;
-        let echo_on = ptys[i].lflag & ECHO != 0;
-        let icrnl = ptys[i].iflag & ICRNL != 0;
-        for &b0 in data {
+            let i = match idx {
+                Some(i) => i,
+                None => return off,
+            };
+            slave_ep = ptys[i].slave_ep;
+            let canon = ptys[i].lflag & ICANON != 0;
+            let echo_on = ptys[i].lflag & ECHO != 0;
+            let icrnl = ptys[i].iflag & ICRNL != 0;
+            for &b0 in &data[off..off + chunk] {
             let mut b = b0;
             if icrnl && b == b'\r' {
                 b = b'\n';
@@ -367,16 +374,18 @@ pub fn pty_input(master_ep: usize, data: &[u8]) -> usize {
                     elen += 1;
                 }
             }
+            }
         }
-    }
-    // Fora do lock: entrega a linha ao shell (master -> slave) e o eco
-    // de volta ao st (slave -> master). O eco e best-effort: se o st
-    // nao estiver lendo, descarta em vez de travar.
-    if tlen > 0 {
-        write_all_blocking(master_ep, &to_slave[..tlen]);
-    }
-    if elen > 0 {
-        let _ = crate::socket::write_to(slave_ep, &echo[..elen]);
+        // Fora do lock: entrega a linha ao shell (master -> slave) e o eco
+        // de volta ao st (slave -> master). O eco e best-effort: se o st
+        // nao estiver lendo, descarta em vez de travar.
+        if tlen > 0 {
+            write_all_blocking(master_ep, &to_slave[..tlen]);
+        }
+        if elen > 0 {
+            let _ = crate::socket::write_to(slave_ep, &echo[..elen]);
+        }
+        off += chunk;
     }
     data.len()
 }
