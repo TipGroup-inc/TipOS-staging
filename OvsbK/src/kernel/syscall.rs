@@ -1193,6 +1193,18 @@ pub(crate) fn do_brk(addr: usize) -> usize {
         // Se o brk passou do limite de RAM (processo com imagem alta),
         // mapeia as páginas dinamicamente antes de escrever.
         if addr > effective_end {
+            // Antes de mapear por cima: [effective_end, addr) nao pode
+            // invadir o brk/stack de outro processo (o espaco de endereco
+            // e unico; um overlap corrompe o heap alheio - classe do bug
+            // do OopMap zerado).
+            if let Some(other) = unsafe { process::brk_conflict(pcb, effective_end, addr) } {
+                crate::serial_write_str("BRK-OVERLAP pid=");
+                crate::serial_write_num((*pcb).pid);
+                crate::serial_write_str(" com pid=");
+                crate::serial_write_num(other);
+                crate::serial_write_str("\n");
+                return errno(-12);
+            }
             if !crate::paging::ensure_dynamic_range(effective_end, addr - effective_end) {
                 return errno(-12);
             }

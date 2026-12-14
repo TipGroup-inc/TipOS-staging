@@ -820,6 +820,31 @@ pub unsafe fn brk_sync(pcb: *mut PCB, addr: usize) -> usize {
     group_end
 }
 
+/// Procura colisão de [from,to) com o brk ou a stack de OUTRO processo
+/// (fora do grupo que compartilha o mesmo brk_base). Devolve o pid.
+pub unsafe fn brk_conflict(pcb: *mut PCB, from: usize, to: usize) -> Option<usize> {
+    if pcb.is_null() {
+        return None;
+    }
+    let base = (*pcb).brk_base;
+    let mut p = PROCESS_LIST;
+    while !p.is_null() {
+        if p != pcb && (*p).brk_base != base {
+            let (b0, b1) = ((*p).brk_base, (*p).brk_end);
+            if b0 != 0 && from < b1 && b0 < to {
+                return Some((*p).pid);
+            }
+            let s0 = (*p).user_stack_base;
+            let s1 = s0 + (*p).user_stack_size;
+            if s0 != 0 && from < s1 && s0 < to {
+                return Some((*p).pid);
+            }
+        }
+        p = (*p).next;
+    }
+    None
+}
+
 /// Marca no PCB que ele referencia o bloco `addr` da arena anônima
 /// (brk/mmap). O exit/execve solta tudo pelo bitset (refcount).
 pub unsafe fn mem_track(pcb: *mut PCB, addr: usize) {
