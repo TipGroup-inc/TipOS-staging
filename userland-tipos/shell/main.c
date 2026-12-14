@@ -90,6 +90,9 @@ static long sys_read(int fd, void *buf, size_t count) {
     return syscall3(SYS_READ, fd, (long)buf, (long)count);
 }
 static long sys_open(const char *path) { return syscall3(SYS_OPEN, (long)path, 0, 0); }
+static long sys_open_flags(const char *path, long flags, long mode) {
+    return syscall3(SYS_OPEN, (long)path, flags, mode);
+}
 __attribute__((unused)) static long sys_close(int fd) { return syscall3(SYS_CLOSE, fd, 0, 0); }
 static long sys_ioctl(int fd, long cmd, void *arg) {
     return syscall3(SYS_IOCTL, fd, cmd, (long)arg);
@@ -826,11 +829,35 @@ static void run_command(char *line) {
 
    Sem /etc/init o shell so fica no prompt. Assim da pra mudar a
    sequencia de boot (ou tirar o desktop) sem recompilar nada, hihi~ */
-static void run_init(void) {
+/* ~/.tipshrc: definicoes globais do tipsh. NADA vai embutido no build:
+   o SO (este shell) cria o arquivo no primeiro boot e o le como script,
+   igual ao /etc/init. A home e' gravavel via overlay do kernel. */
+static const char TIPSH_RC_DEFAULT[] =
+    "# ~/.tipshrc ~ definicoes globais do tipsh (criado no primeiro boot)\n"
+    "# Uma linha por comando, igual ao /etc/init: cmd arg ... [&]\n"
+    "# Exemplos:\n"
+    "#   @delay 100\n"
+    "#   jvm java/lang/Hello\n"
+    "echo ~/.tipshrc carregado ~ definicoes globais aqui, kyun~\n";
+
+static void run_script(const char *path, int create_default) {
     char buf[1024];
-    long fd = sys_open("/etc/init");
+    long fd = sys_open(path);
+    if (fd < 0 && create_default) {
+        // O_CREAT|O_WRONLY = 0x41: cria o default na home (tmpfs overlay)
+        fd = sys_open_flags(path, 0x41, 0644);
+        if (fd >= 0) {
+            long len = 0;
+            while (TIPSH_RC_DEFAULT[len]) len++;
+            sys_write(fd, TIPSH_RC_DEFAULT, (size_t)len);
+            sys_close(fd);
+            fd = sys_open(path);
+        }
+    }
     if (fd < 0) {
-        print("sem /etc/init ~ seguindo pro prompt, baka~ >_<\n");
+        if (!create_default) {
+            print("sem /etc/init ~ seguindo pro prompt, baka~ >_<\n");
+        }
         return;
     }
     long n = 0;
@@ -920,7 +947,8 @@ __attribute__((used)) void _start(void) {
     // fica mais cravada no shell (era um xstart fixo). O script decide
     // o que subir e em que ordem; o shell continua no loop depois (o
     // teclado volta p/ ele se o X morrer e liberar o grab).
-    run_init();
+    run_script("/home/user/.tipshrc", 1); // definicoes globais (cria no 1o boot)
+    run_script("/etc/init", 0);
     while (1) {
         // Estacionamento VT (ver g_fb_suspended): com o desktop no ar
         // o shell nao imprime prompt nem ecoa nada no fb. Bloqueia no

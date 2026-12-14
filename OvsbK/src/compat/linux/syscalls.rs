@@ -54,7 +54,7 @@ fn errno(e: i64) -> u64 {
 
 // --- Constantes Linux (x86-64, unistd_64.h) ---
 
-const AT_FDCWD: usize = (-100isize) as usize;
+pub(crate) const AT_FDCWD: usize = (-100isize) as usize;
 const AT_SYMLINK_NOFOLLOW: usize = 0x100;
 
 const O_ACCMODE: usize = 0o3;
@@ -827,6 +827,14 @@ fn stat_path(path: &str, buf: usize, follow: bool) -> u64 {
     if path == "/tmp" {
         return write_stat(buf, 4096, 0o040755, true, 400);
     }
+    // /home/user/ overlay gravavel: o que ja foi criado no tmpfs vive la
+    if path.starts_with("/home/user/") {
+        let name = &path[1..];
+        if let Some(idx) = crate::tmpfs::tmp_lookup(name.as_bytes()) {
+            let size = crate::tmpfs::tmp_len(idx);
+            return write_stat(buf, size, 0o100644, false, 500 + idx as u64);
+        }
+    }
     if let Some(name) = path.strip_prefix("/tmp/") {
         // Diretorio criado por mkdir() (ex.: .X11-unix): o X exige
         // modo 01777 (sticky + 0777). Retorna diretorio com o modo
@@ -1150,7 +1158,7 @@ fn open_tmp(name: &str, flags: usize) -> u64 {
 
 /// openat(dirfd, path, flags, mode). dirfd = AT_FDCWD (-100) ou um
 /// fd de diretorio (FD_DIR). Caminhos relativos usam o cwd do PCB.
-fn do_openat(dirfd: usize, path_addr: usize, flags: usize) -> u64 {
+pub(crate) fn do_openat(dirfd: usize, path_addr: usize, flags: usize) -> u64 {
     let path = match syscall::user_path_str(path_addr) {
         Some(p) => p,
         None => return errno(-14),
@@ -1159,6 +1167,16 @@ fn do_openat(dirfd: usize, path_addr: usize, flags: usize) -> u64 {
     // /tmp/.tX0-lock e o diretorio de socket /tmp/.X11-unix/.
     if path.as_bytes().first() == Some(&b'/') && path.starts_with("/tmp/") {
         return open_tmp(&path[5..], flags);
+    }
+    // /home/user/ tem overlay gravavel (tmpfs em RAM) por cima do FS
+    // read-only: o tipsh cria o ~/.tipshrc no primeiro boot. O nome no
+    // tmpfs e o caminho inteiro sem a '/' inicial, p/ nao colidir com
+    // os nomes de /tmp.
+    if path.as_bytes().first() == Some(&b'/') && path.starts_with("/home/user/") {
+        let name = &path[1..];
+        if crate::tmpfs::tmp_lookup(name.as_bytes()).is_some() || flags & O_CREAT != 0 {
+            return open_tmp(name, flags);
+        }
     }
     if path == "/tmp" {
         // Abrir /tmp como diretorio: FD_DIR com o indice do /tmp

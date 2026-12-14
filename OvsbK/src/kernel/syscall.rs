@@ -276,7 +276,7 @@ fn do_stat(path_addr: usize, buf_addr: usize) -> usize {
     }
     if !found {
         // caminho pode existir só como dispositivo (/dev/...) - tenta abrir.
-        let fd = do_open(path_addr);
+        let fd = do_open(path_addr, 0);
         if (fd as isize) < 0 {
             return errno(-2);
         }
@@ -935,7 +935,7 @@ fn norm_path(path: &str, out: &mut [u8; 256]) -> usize {
     n
 }
 
-pub(crate) fn do_open(path_addr: usize) -> usize {
+pub(crate) fn do_open(path_addr: usize, flags: usize) -> usize {
     if path_addr < 4096 {
         return errno(-14);
     }
@@ -969,6 +969,13 @@ pub(crate) fn do_open(path_addr: usize) -> usize {
             None => return errno(-24),
         }
     }
+    // Com flags (ex.: O_CREAT|O_WRONLY do ~/.tipshrc) usa o VFS completo,
+    // que tem o overlay gravavel da home. Sem flags segue o caminho
+    // rapido do initramfs.
+    if flags != 0 {
+        return crate::compat::linux::syscalls::do_openat(
+            crate::compat::linux::syscalls::AT_FDCWD, path_addr, flags) as usize;
+    }
     // Arquivos do initramfs (/bin/shell, /bin/hello, ...).
     if let Some(path) = user_path_str(path_addr) {
         // Normaliza: o HotSpot abre "//lib/modules" (java.home="/" + path)
@@ -976,6 +983,12 @@ pub(crate) fn do_open(path_addr: usize) -> usize {
         let mut nb = [0u8; 256];
         let nn = norm_path(path, &mut nb);
         let norm = core::str::from_utf8(&nb[..nn]).unwrap_or(path);
+        // A home tem overlay gravavel: o reopen do ~/.tipshrc (sem flags)
+        // precisa passar pelo VFS completo também.
+        if norm.starts_with("/home/user/") {
+            return crate::compat::linux::syscalls::do_openat(
+                crate::compat::linux::syscalls::AT_FDCWD, path_addr, flags) as usize;
+        }
         for (i, f) in crate::initramfs::FILES.iter().enumerate() {
             if f.path == norm {
                 match unsafe { process::fd_alloc(process::FD_FILE as u8, i as u16) } {
@@ -1925,7 +1938,7 @@ pub extern "C" fn syscall_dispatch(frame: *mut Frame) {
         SYS_EXIT => do_exit(f.rdi),
         SYS_WRITE => do_write(f.rdi, f.rsi, f.rdx),
         SYS_READ => do_read(f.rdi, f.rsi, f.rdx),
-        SYS_OPEN => do_open(f.rdi),
+        SYS_OPEN => do_open(f.rdi, f.rsi),
         SYS_MMAP => do_mmap(f.rdi, f.rsi, f.rdx, f.r10, f.r8, f.r9),
         SYS_IOCTL => do_ioctl(f.rdi, f.rsi, f.rdx),
         SYS_CLOSE => do_close(f.rdi),

@@ -375,8 +375,8 @@ pub static FILES: &[InitFile] = &[
     },
     InitFile {
         path: "/share/wallpaper.png",
-        // PNG de exemplo 1280x800 gerado no host (PIL).
-        data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/build/wallpaper.png")),
+        // Fundo da raiz do X: logo do TipOS (assets/tipos-wallpaper.png).
+        data: include_bytes!(env!("TIPOS_WALLPAPER")),
     },
     InitFile {
         path: "/share/roms/dmg-acid2.gb",
