@@ -153,6 +153,9 @@ enum VfsNode {
     /// /dev/tty0: terminal virtual. O Xfbdev abre p/ VT switching;
     /// ioctls VT_* sao no-op de sucesso (so ha um VT, o nosso).
     DevTty0,
+    /// /dev/tty: terminal controlador do processo. Sem sessões de verdade:
+    /// abre como dup do fd 0 (stdin é o terminal na prática).
+    DevTty,
     /// /dev/input/event0: teclado evdev (struct input_event).
     /// Adicionado 2026-12-04 p/ o emulador Game Boy (§8): a camada
     /// Linux nao tinha esse no — so a syscall nativa (syscall.rs)
@@ -480,7 +483,10 @@ fn resolve_path(path: &str, follow: bool) -> VfsNode {
         _ => {
             // /dev/ttyN (N = 0..63): todos mapeiam para o unico VT.
             if let Some(rest) = s.strip_prefix("/dev/tty") {
-                if !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()) {
+                if rest.is_empty() {
+                    return VfsNode::DevTty;
+                }
+                if rest.bytes().all(|b| b.is_ascii_digit()) {
                     return VfsNode::DevTty0;
                 }
             }
@@ -534,6 +540,7 @@ fn node_abs_path(node: VfsNode, out: &mut [u8; 256]) -> usize {
         VfsNode::DevDriRender => "/dev/dri/renderD128",
         VfsNode::SysFile(i) => SYS_PATHS[i as usize],
         VfsNode::DevTty0 => "/dev/tty0",
+        VfsNode::DevTty => "/dev/tty",
         VfsNode::DevInputEvent0 => "/dev/input/event0",
         VfsNode::DevInputEvent1 => "/dev/input/event1",
         VfsNode::DevPtmx => "/dev/ptmx",
@@ -869,6 +876,7 @@ fn stat_path(path: &str, buf: usize, follow: bool) -> u64 {
             write_stat(buf, data.len(), 0o100444, false, 600 + i as u64)
         }
         VfsNode::DevTty0 => write_stat_rdev(buf, 0, 0o020600, 302, 0x0400),
+        VfsNode::DevTty => write_stat_rdev(buf, 0, 0o020666, 303, 0x0500),
         VfsNode::DevInputEvent0 => write_stat_rdev(buf, 0, 0o020600, 303, 0),
         VfsNode::DevInputEvent1 => write_stat_rdev(buf, 0, 0o020600, 307, 0),
         VfsNode::DevPtmx => write_stat_rdev(buf, 0, 0o020666, 304, 0x0502),
@@ -1066,6 +1074,14 @@ fn open_node(node: VfsNode, flags: usize) -> u64 {
             match unsafe { process::fd_alloc(process::FD_INPUT_EVENT2 as u8, 0) } {
                 Some(fd) => fd as u64,
                 None => errno(-24),
+            }
+        }
+        VfsNode::DevTty => {
+            // /dev/tty: dup do terminal do processo (fd 0). É o suficiente
+            // p/ tcgetattr/tcsetpgrp/read/write de quem abre o tty.
+            match unsafe { process::fd_dup(0) } {
+                Some(fd) => fd as u64,
+                None => errno(-6), // ENXIO
             }
         }
         VfsNode::DevPtmx => {
@@ -2461,6 +2477,7 @@ fn do_statx(dirfd: usize, path_addr: usize, flags: usize, buf: usize) -> u64 {
             (data.len(), 0o100444, 600 + i as u64, false)
         }
         VfsNode::DevTty0 => (0, 0o020600, 302, false),
+        VfsNode::DevTty => (0, 0o020666, 303, false),
         VfsNode::DevInputEvent0 => (0, 0o020600, 303, false),
         VfsNode::DevInputEvent1 => (0, 0o020600, 307, false),
         VfsNode::DevPtmx => (0, 0o020666, 304, false),
@@ -2835,14 +2852,14 @@ pub fn linux_syscall_dispatch(
             match node {
                 VfsNode::NotFound => errno(-2),
                 VfsNode::File(_) | VfsNode::Dir(_) | VfsNode::DevNull | VfsNode::DevFb0
-                | VfsNode::DevTty0 | VfsNode::DevInputEvent0 | VfsNode::DevInputEvent1 | VfsNode::DevPtmx
+                | VfsNode::DevTty0 | VfsNode::DevTty | VfsNode::DevInputEvent0 | VfsNode::DevInputEvent1 | VfsNode::DevPtmx
                 | VfsNode::DevPts(_) | VfsNode::DevDri | VfsNode::DevDriRender
                 | VfsNode::ProcSelfExe | VfsNode::SysFile(_) => {
                     if a2 & 2 != 0 {
                         // W_OK: FS somente-leitura (salvo /dev/null).
                         match node {
                             VfsNode::DevNull | VfsNode::DevFb0 | VfsNode::DevTty0
-                            | VfsNode::DevDri | VfsNode::DevDriRender => 0,
+                            | VfsNode::DevTty | VfsNode::DevDri | VfsNode::DevDriRender => 0,
                             // /tmp é tmpfs gravável (o fvwm checa
                             // access(HOME, W_OK) no boot; sem isto ele
                             // reclamava "No write permissions", baka~).
@@ -2929,7 +2946,17 @@ pub fn linux_syscall_dispatch(
                 None => errno(-22),
             }
         }
-        36 => 0, // alarm
+        36 => {
+            // getitimer(which, itimerval*): sem timers, devolve zeros.
+            if a2 != 0 && syscall::user_range_ok(a2, 32) {
+                for i in 0..32 {
+                    w8(a2, i, 0);
+                }
+            }
+            0
+        }
+        37 => 0, // alarm
+        38 => 0, // setitimer: aceita e ignora (o Xt usa p/ timeouts)
         39 => process::current_tgid() as u64, // getpid (= tgid; p/ thread, o pid do lider)
         40 => do_sendfile(a1, a2, a3, a4),
         41 => {
@@ -3208,6 +3235,11 @@ pub fn linux_syscall_dispatch(
                 _ => errno(-20), // ENOTDIR
             }
         }
+        // Dono/grupo: FS single-user sem permissoes reais (mesma ideia
+        // do setuid/setgid no-op). O grantpt() do xterm faz chown no
+        // slave do pty; com ENOSYS ele caía no /dev/ptyxx legado e
+        // desistia ("Cannot chown /dev/ttyxx").
+        92 | 93 | 94 | 260 => 0, // chown/fchown/lchown/fchownat
         95 => 0o022, // umask: retorna a mascara antiga
         96 => {
             // gettimeofday(tv, tz): {0, 0} (sem relogio).
