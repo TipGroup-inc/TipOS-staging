@@ -85,12 +85,14 @@ _start:
 
     ; 3. Long Mode Enable (LME) no MSR IA32_EFER (0xC0000080) ~
     ; EFER.LME (bit 8) = 1 ativa Long Mode no processador~
+    ; EFER.NXE (bit 11) = 1 habilita o bit NX dos PTEs~ sem isso
+    ; pte_set_prot() escreve bit63 e a CPU da #PF com RSVD=1~
     ; EFER.LMA (bit 10) vai ser setado pela CPU quando paging for ativado~
     ; É OBRIGATÓRIO setar LME ANTES de ligar paging (CR0.PG)~
     ; Se inverter a ordem, GPF imediato~ já vi isso acontecer~ hihi~
     mov ecx, 0xC0000080
     rdmsr
-    or eax, 1 << 8
+    or eax, (1 << 8) | (1 << 11)
     wrmsr
 
     ; 4. Ativar Paging (PG=bit31) + Protected Mode Enable (PE=bit0) no CR0 ~
