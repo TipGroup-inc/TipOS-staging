@@ -187,6 +187,8 @@ fn main() {
         &out_dir,
         "XLC_LOCALE",
     );
+    // xterm real (build em /tmp, binario em userland-tipos/build)
+    let xterm = pick_file(&[&tipos_root.join("build/xterm.elf")], &out_dir, "build/xterm.elf");
     // wallpaper do X (logo do TipOS composto)
     let wallpaper = pick_file(
         &[&Path::new(&manifest_dir).join("../assets/tipos-wallpaper.png")],
@@ -205,11 +207,12 @@ fn main() {
     println!("cargo:rustc-env=TIPOS_MODULES={}", modules.display());
     println!("cargo:rustc-env=TIPOS_HELLO={}", hello_src.display());
     println!("cargo:rustc-env=TIPOS_WALLPAPER={}", wallpaper.display());
+    println!("cargo:rustc-env=TIPOS_XTERM={}", xterm.display());
     println!("cargo:rustc-env=TIPOS_XLOCALE_ALIAS={}", xlocale_alias.display());
     println!("cargo:rustc-env=TIPOS_XLOCALE_DIR={}", xlocale_dirfile.display());
     println!("cargo:rustc-env=TIPOS_XLC_LOCALE={}", xlc_locale.display());
     println!("cargo:rerun-if-env-changed=TIPOS_USERLAND");
-    for p in [&shell_data, &fvwm_config, &init_script, &sigtest, &futextest, &jvm, &ptyshell, &modules, &hello_src, &wallpaper, &xlocale_alias, &xlocale_dirfile, &xlc_locale] {
+    for p in [&shell_data, &fvwm_config, &init_script, &sigtest, &futextest, &jvm, &ptyshell, &modules, &hello_src, &wallpaper, &xlocale_alias, &xlocale_dirfile, &xlc_locale, &xterm] {
         println!("cargo:rerun-if-changed={}", p.display());
     }
 }

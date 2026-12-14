@@ -537,8 +537,8 @@ static void run_command(char *line) {
             sleep_yield(1000);
             pid = sys_fork();
             if (pid == 0) {
-                char *argv[] = { "/bin/st", NULL };
-                sys_execve_env("/bin/st", argv, x_envp);
+                char *argv[] = { "/bin/xterm", NULL };
+                sys_execve_env("/bin/xterm", argv, x_envp);
                 sys_exit(1);
             }
             // Foco inicial: poe o ponteiro no centro da janela do st

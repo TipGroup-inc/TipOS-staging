@@ -122,6 +122,11 @@ pub static FILES: &[InitFile] = &[
         data: include_bytes!(env!("TIPOS_JVM")),
     },
     InitFile {
+        // xterm real (Thomas Dickey), estatico musl + X toolkit.
+        path: "/bin/xterm",
+        data: include_bytes!(env!("TIPOS_XTERM")),
+    },
+    InitFile {
         // Diagnostico do "st sem shell": /bin/sh -i num pty, dump no serial.
         path: "/bin/ptyshell",
         data: include_bytes!(env!("TIPOS_PTYSHELL")),
