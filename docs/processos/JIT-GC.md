@@ -119,13 +119,18 @@ por padrão (`-XX:+UseG1GC` disponível).
 
 ## 6. Nosso port
 
-- O JVM sobe com **C1/C2 compilados**, mas o teste de bring-up usou
-  `-Xint` (interpretado) até fechar o caminho com JIT.
+- O JVM sobe com **C1/C2 e o JIT ligado**: `JNI_CreateJavaVM -> 0`,
+  `FindClass`, `Math.abs(-7) = 7` com 1200+ compilações C1/C2.
 - Caminho crítico do JIT no TipOS: threads de compilação (fork/TLS),
   monitores/fila do broker e condvars da libc pthread.
-- Bugs já encontrados no caminho: `pthread_cond_wait` não soltava o
-  mutex e `pthread_cond_signal` não incrementava a palavra do futex
-  (wakeup perdido -> deadlock).
+- Bugs encontrados no caminho (todos corrigidos):
+  - `pthread_cond_wait` não soltava o mutex e `pthread_cond_signal` não
+    incrementava a palavra do futex (wakeup perdido -> deadlock);
+  - `frexp`/`round`/`scalbn` do shim eram `jmp self` (o GCC baixa o
+    `__builtin_*` homônimo para a função de biblioteca): o parser do C2
+    chama `frexp` e a compilação travava para sempre;
+  - heap `brk` compartilhado entre fork siblings zerava memória viva
+    (ver a correção do `brk_sync` no kernel).
 
 ## 7. Como reproduzir
 

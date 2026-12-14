@@ -142,8 +142,6 @@ extern "C" void tipos_start_c(unsigned long* sp) {
   // PerfMemory é stub no TipOS: sem perf data o Management::init não
   // tenta criar as variáveis (management_init é o próximo bloqueio).
   opts[n++].optionString = const_cast<char*>("-XX:-UsePerfData");
-  // bring-up: modo interpretado (sem C1/C2) enquanto a VM nao fecha
-  opts[n++].optionString = const_cast<char*>("-Xint");
   JavaVMInitArgs args;
   args.version = JNI_VERSION_24;
   args.nOptions = n;
