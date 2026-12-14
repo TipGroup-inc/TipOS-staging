@@ -111,6 +111,9 @@ extern "C" void (*__init_array_end[])();
 
 extern "C" void tipos_start_c(unsigned long* sp) {
   ::printf("tipos: _start sp=%p argc=%lu\n", (void*)sp, sp[0]);
+  // argv: sp[0]=argc, sp[1..]=argv. `jvm Hello` roda Hello.main.
+  unsigned long argc = sp[0];
+  const char* app_class = argc > 1 ? (const char*)sp[2] : nullptr;
   tls_init(sp);
   // Construtores estáticos do C++ (.init_array): o loader do kernel não
   // roda eles; sem isso os statics do HotSpot ficam zerados (crash em
@@ -161,6 +164,24 @@ extern "C" void tipos_start_c(unsigned long* sp) {
     jclass obj = env->FindClass("java/lang/Object");
     ::printf("tipos: FindClass(java/lang/Object) -> %p\n", (void*)obj);
     // Executa código Java de verdade: Math.abs(-7) via JNI.
+    if (app_class != nullptr) {
+      // `jvm <Classe>`: roda <Classe>.main(String[])
+      jclass c = env->FindClass(app_class);
+      if (c == nullptr) {
+        ::printf("tipos: FindClass(%s) falhou\n", app_class);
+        env->ExceptionDescribe();
+      } else {
+        jmethodID mid = env->GetStaticMethodID(c, "main", "([Ljava/lang/String;)V");
+        if (mid == nullptr) {
+          ::printf("tipos: main(String[]) nao encontrado em %s\n", app_class);
+          env->ExceptionDescribe();
+        } else {
+          env->CallStaticVoidMethod(c, mid, (jobjectArray)nullptr);
+          if (env->ExceptionCheck()) env->ExceptionDescribe();
+          else ::printf("tipos: %s.main() ok\n", app_class);
+        }
+      }
+    }
     jclass math = env->FindClass("java/lang/Math");
     if (math != nullptr) {
       jmethodID abs_id = env->GetStaticMethodID(math, "abs", "(I)I");

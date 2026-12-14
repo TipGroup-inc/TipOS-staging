@@ -342,13 +342,29 @@ static void run_command(char *line) {
         long r = sys_execve("/bin/sigtest", argv);
         print("execve /bin/sigtest falhou\n");
         (void)r;
-    } else if (streq(line, "jvm")) {
+    } else if (starts_with_word(line, "jvm") || starts_with_word(line, "java")) {
         // Bring-up do HotSpot: libjvm linkado (entry _start -> TLS ->
         // JNI_CreateJavaVM). Ver userland-tipos/hotspot/PORT.md.
-        char *argv[] = { "/bin/jvm", NULL };
-        long r = sys_execve("/bin/jvm", argv);
-        print("execve /bin/jvm falhou\n");
-        (void)r;
+        // `jvm [Classe]` / `java [Classe]` roda Classe.main(String[]).
+        char *argv[3];
+        argv[0] = "/bin/jvm";
+        argv[1] = NULL;
+        argv[2] = NULL;
+        char *p = line;
+        while (*p && *p != ' ') p++;
+        while (*p == ' ') p++;
+        if (*p) argv[1] = p;
+        long pid = sys_fork();
+        if (pid == 0) {
+            sys_execve("/bin/jvm", argv);
+            print("execve /bin/jvm falhou\n");
+            sys_exit(1);
+        } else if (pid > 0) {
+            int st = 0;
+            sys_waitpid(pid, &st);
+        } else {
+            print("fork falhou\n");
+        }
     } else if (streq(line, "futextest")) {
         // Teste da fila de espera do futex + timeout.
         char *argv[] = { "/bin/futextest", NULL };

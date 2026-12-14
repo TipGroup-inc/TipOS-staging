@@ -264,6 +264,11 @@ pub static FILES: &[InitFile] = &[
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/build/FvwmPager")),
     },
     InitFile {
+        // fonte de exemplo; o Hello.class compilado vive no /lib/modules
+        path: "/home/user/Hello.java",
+        data: include_bytes!(env!("TIPOS_HELLO")),
+    },
+    InitFile {
         // FHS do TipOS: a config do fvwm mora no ~/.fvwm do usuário,
         // não em /usr/share/fvwm. O shell sobe o fvwm com
         // FVWM_USERDIR=/home/user/.fvwm, então ele lê daqui, hihi~ <3

@@ -170,6 +170,8 @@ fn main() {
     let jvm = pick_file(&[&tipos_root.join("build/jvm.elf")], &out_dir, "build/jvm.elf");
     // modules: jimage com o java.base (gerado por scripts/make-jimage.py).
     let modules = pick_file(&[&tipos_root.join("build/modules")], &out_dir, "build/modules");
+    // Hello.java: fonte de exemplo em /home/user (o .class vai no jimage)
+    let hello_src = pick_file(&[&tipos_root.join("home/Hello.java")], &out_dir, "Hello.java");
     println!("cargo:rustc-env=TIPOS_SHELL_DATA={}", shell_data.display());
     println!("cargo:rustc-env=TIPOS_FVWM_CONFIG={}", fvwm_config.display());
     println!("cargo:rustc-env=TIPOS_INIT={}", init_script.display());
@@ -177,8 +179,9 @@ fn main() {
     println!("cargo:rustc-env=TIPOS_FUTEXTEST={}", futextest.display());
     println!("cargo:rustc-env=TIPOS_JVM={}", jvm.display());
     println!("cargo:rustc-env=TIPOS_MODULES={}", modules.display());
+    println!("cargo:rustc-env=TIPOS_HELLO={}", hello_src.display());
     println!("cargo:rerun-if-env-changed=TIPOS_USERLAND");
-    for p in [&shell_data, &fvwm_config, &init_script, &sigtest, &futextest, &jvm, &modules] {
+    for p in [&shell_data, &fvwm_config, &init_script, &sigtest, &futextest, &jvm, &modules, &hello_src] {
         println!("cargo:rerun-if-changed={}", p.display());
     }
 }

@@ -32,4 +32,12 @@ for m in $(echo "$MODS" | tr ',' ' '); do
     exit 1
   fi
 done
+# Hello.class de exemplo (fonte em userland-tipos/home/Hello.java)
+HELLO_SRC="$HERE/../../home/Hello.java"
+if [ -f "$HELLO_SRC" ]; then
+  mkdir -p "$TMP/hello"
+  "$JAVA_HOME_26/bin/javac" --patch-module java.base="$(dirname "$HELLO_SRC")" \
+    -d "$TMP/hello" "$HELLO_SRC"
+  cp "$TMP/hello/java/lang/Hello.class" "$TMP/tree/java.base/java/lang/Hello.class"
+fi
 python3 "$HERE/make-jimage.py" "$TMP/tree" "$OUT"

@@ -712,8 +712,14 @@ pub unsafe fn create_process() -> *mut PCB {
     (*pcb).last_run_ms = 0;
     (*pcb).dyn_base = 0;
     (*pcb).fs_base = 0;
-    (*pcb).cwd[0] = b'/';
-    (*pcb).cwd_len = 1;
+    // diretório padrão do usuário (era "/")
+    let cwd = b"/home/user";
+    core::ptr::copy_nonoverlapping(
+        cwd.as_ptr(),
+        core::ptr::addr_of_mut!((*pcb).cwd).cast::<u8>(),
+        cwd.len(),
+    );
+    (*pcb).cwd_len = cwd.len();
     (*pcb).regs = Regs {
         rflags: 0x202, // IF=1: IRQs do PIC chegam (Fase 4)
         cs: 0x18,

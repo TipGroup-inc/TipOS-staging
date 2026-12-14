@@ -20,9 +20,7 @@ KERNEL_ENV    := $(if $(OVSB_OS_ROOT),OVSB_OS_ROOT=$(OVSB_OS_ROOT),) \
 # Metas que sempre executam
 .PHONY: all kernel iso disk run run-curses run-test clean userland userland-bin FORCE userland-tipos ovsb-userland modules
 
-# FORCE: disk.img é reconstruído em todo `make run*` — assim os 4 executáveis
-# embutidos (assets/x11-runtime.tar.gz) e o boot.conf mais recentes entram
-# na imagem sem depender de timestamp de artefato gerado.
+# FORCE: mantido só para alvos que realmente precisam rodar sempre.
 FORCE:
 
 # all: kernel + ISO
@@ -45,7 +43,7 @@ ovsb-userland:
 # Rápido: extrai do jimage do JDK do host em vez de recompilar o JDK
 # inteiro com javac (que levava horas). Ver o script.
 modules:
-	sh userland-tipos/hotspot/scripts/make-modules.sh
+	sh userland-tipos/hotspot/scripts/make-modules.sh userland-tipos/build/modules
 
 # kernel: compila o kernel Rust do OvsbK ~ cargo build, kyun!
 # Passa OVSB_OS_ROOT (userland do OvsbOs) e TIPOS_USERLAND (overlay do
@@ -65,9 +63,18 @@ iso: kernel
 userland-bin:
 	$(MAKE) -C src/userland all
 
-disk.img: userland-bin FORCE
+# Dependências reais do disk.img (sem FORCE: só reconstrói se algo mudou).
+# userland-bin é order-only: garante os ELFs sem forçar o rebuild.
+ROOTFS_DEPS := $(shell find rootfs-extra src/userland/include -type f 2>/dev/null) \
+               assets/x11-runtime.tar.gz tools/build-rootfs.sh \
+               build/dash build/sleep $(wildcard build/userland/*.macho)
+
+build/dash: tools/build-dash.sh
 	bash tools/build-dash.sh
+build/sleep: tools/build-sleep.sh
 	bash tools/build-sleep.sh
+
+disk.img: $(ROOTFS_DEPS) | userland-bin
 	bash tools/build-rootfs.sh
 
 # userland: compila e instala a userland (dash + binarios + FHS)
