@@ -477,14 +477,6 @@ static void run_command(char *line) {
         long r = sys_execve("/bin/openbox", argv);
         print("execve /bin/openbox falhou\n");
         (void)r;
-    } else if (streq(line, "st")) {
-        // st 0.9.2 (terminal X). Execve direto (substitui o shell) —
-        // precisa do Xfbdev + Openbox ja rodando. BLOQUEADO: igual ao
-        // Openbox (CR3 por processo) + falta pty (/dev/ptmx) no kernel.
-        char *argv[] = { "/bin/st", NULL };
-        long r = sys_execve("/bin/st", argv);
-        print("execve /bin/st falhou\n");
-        (void)r;
     } else if (streq(line, "xstart")) {
         // Desktop X11 completo: Xfbdev + fvwm + st. Usa uma
         // SESSAO intermediaria: o shell forka a sessao; a sessao forka
@@ -598,42 +590,6 @@ static void run_command(char *line) {
         int status = 0;
         sys_waitpid(spid, &status);
         print("X + xkeypty iniciados (orfaos)\n");
-    } else if (streq(line, "xst")) {
-        // Isolamento p/ debug do crash do heap do Xfbdev: X + st SEM
-        // o openbox (sem a thread do pango/fontconfig). Se o crash
-        // sumir, o culpado e o openbox/thread; se continuar, e o X
-        // ou o kernel. Mesmo padrao de sessao orfa do xstart.
-        print("iniciando X + st (sem openbox)... hihi~\n");
-        long spid = sys_fork();
-        if (spid == 0) {
-            long pid = sys_fork();
-            if (pid == 0) {
-                char *argv[] = { "/bin/Xfbdev", "-retro", "-xkbdir", "/share/X11/xkb", "-fp", "/share/fonts/X11/misc", "-mouse", "evdev,,device=/dev/input/event1", "-keybd", "evdev,,device=/dev/input/event0", NULL };
-                sys_execve("/bin/Xfbdev", argv);
-                sys_exit(1);
-            }
-            sleep_yield(5000);
-            pid = sys_fork();
-            if (pid == 0) {
-                char *argv[] = { "/bin/st", NULL };
-                sys_execve_env("/bin/st", argv, x_envp);
-                sys_exit(1);
-            }
-            // TEMP-DBG (xst-type): poe o ponteiro no centro da janela
-            // do st e da o foco a ela (sem WM o foco e PointerRoot).
-            // Remover depois.
-            sleep_yield(1500);
-            pid = sys_fork();
-            if (pid == 0) {
-                char *argv[] = { "/bin/xfocus", NULL };
-                sys_execve_env("/bin/xfocus", argv, x_envp);
-                sys_exit(1);
-            }
-            sys_exit(0);
-        }
-        int status = 0;
-        sys_waitpid(spid, &status);
-        print("X + st iniciados (sem openbox, orfaos)\n");
     } else if (streq(line, "xob")) {
         // Isolamento: X + openbox SEM o st. Se o X crashar sem o
         // st, o corruptor e o openbox sozinho; se nao crashar, o

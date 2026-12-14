@@ -329,18 +329,6 @@ pub static FILES: &[InitFile] = &[
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/xorg-data/openbox-3.6.1/rc.xml")),
     },
     InitFile {
-        path: "/bin/st",
-        // st 0.9.2 (suckless terminal, musl estatico, ET_EXEC, -no-pie,
-        // stripped, 2,2 MB), compilado fora em 2026-12-04 com libX11/
-        // libXft/fontconfig/freetype do sysroot. Terminal X p/ rodar
-        // em janela do Openbox (no lugar do xterm — o xterm precisaria
-        // de libXaw/libXmu/libXt, que nao estao no sysroot).
-        // BLOQUEADO: igual ao Openbox (CR3 por processo) + o kernel
-        // ainda nao tem pty (/dev/ptmx) — o st usa openpty() p/ o shell
-        // dentro da janela. Ver PROGRESS.md.
-        data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/build/st")),
-    },
-    InitFile {
         path: "/bin/hello-pie",
         // TEMP (2026-12-04): teste de ET_DYN static-PIE (sem ld-musl).
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/build/hello-pie")),
