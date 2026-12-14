@@ -21,6 +21,7 @@ mantê-los atualizados.
 |-----|-------------|
 | `XORG-XKB-CAÇADA.md` | A caçada completa para o Xorg 21.1.13 subir e carregar o XKB |
 | `X11-BOOT-DEBUG.md` | Diagnóstico do boot do X e armadilhas encontradas |
+| `ST-TECLADO.md` | O teclado do st morre na 1ª tecla: cadeia verificada e consertos do kernel |
 | `ABI-BIT-COMPARISON.md` | Comparação bit a bit entre manuais e o TipOS no boot do X11 |
 | `GIT-PAGE-TABLE-AUTHORS.md` | Proveniência das tabelas de páginas via git |
 

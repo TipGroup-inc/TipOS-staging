@@ -696,46 +696,82 @@ pub(crate) fn do_read(fd: usize, buf_addr: usize, count: usize) -> usize {
             k if k == process::FD_INPUT_EVENT2 => {
                 // /dev/input/event1 (mouse evdev): struct input_event
                 // (24 bytes) — so eventos inteiros, nunca parcial.
-                let mut i = 0;
-                while i + 24 <= max {
-                    match crate::input::pop_mouse() {
-                        Some(ev) => {
-                            unsafe {
-                                core::ptr::copy_nonoverlapping(
-                                    &ev as *const crate::input::InputEvent as *const u8,
-                                    buf.add(i),
-                                    24,
-                                );
+                // Fila vazia = EAGAIN (fd non-blocking) ou cede a CPU:
+                // devolver 0 faz o X achar que o device fechou e parar
+                // de ler.
+                if max < 24 {
+                    return errno(-22);
+                }
+                let nonblock = entry.spare & process::FD_NONBLOCK != 0;
+                loop {
+                    let mut i = 0;
+                    while i + 24 <= max {
+                        match crate::input::pop_mouse() {
+                            Some(ev) => {
+                                unsafe {
+                                    core::ptr::copy_nonoverlapping(
+                                        &ev as *const crate::input::InputEvent as *const u8,
+                                        buf.add(i),
+                                        24,
+                                    );
+                                }
+                                i += 24;
                             }
-                            i += 24;
+                            None => break,
                         }
-                        None => break,
+                    }
+                    if i > 0 {
+                        return i;
+                    }
+                    if nonblock {
+                        return errno(-11); // EAGAIN
+                    }
+                    unsafe {
+                        process::scheduler();
                     }
                 }
-                return i;
             }
             k if k == process::FD_INPUT_EVENT0 => {
                 // /dev/input/event0 (teclado evdev): struct input_event
                 // (24 bytes) — EV_KEY + EV_SYN; so eventos inteiros.
                 // Antes devolvia scancodes crus de 1 byte e o KDrive
                 // lia 24 scancodes como 1 evento (lixo) — 2026-12-04.
-                let mut i = 0;
-                while i + 24 <= max {
-                    match crate::input::pop_kbd() {
-                        Some(ev) => {
-                            unsafe {
-                                core::ptr::copy_nonoverlapping(
-                                    &ev as *const crate::input::InputEvent as *const u8,
-                                    buf.add(i),
-                                    24,
-                                );
+                //
+                // Fila vazia NÃO é EOF: devolver 0 fazia o X concluir
+                // que o teclado fechou e parar de encaminhar teclas
+                // (só a primeira tecla digitada chegava no st). Com
+                // O_NONBLOCK devolve EAGAIN; sem, cede a CPU e espera.
+                if max < 24 {
+                    return errno(-22);
+                }
+                let nonblock = entry.spare & process::FD_NONBLOCK != 0;
+                loop {
+                    let mut i = 0;
+                    while i + 24 <= max {
+                        match crate::input::pop_kbd() {
+                            Some(ev) => {
+                                unsafe {
+                                    core::ptr::copy_nonoverlapping(
+                                        &ev as *const crate::input::InputEvent as *const u8,
+                                        buf.add(i),
+                                        24,
+                                    );
+                                }
+                                i += 24;
                             }
-                            i += 24;
+                            None => break,
                         }
-                        None => break,
+                    }
+                    if i > 0 {
+                        return i;
+                    }
+                    if nonblock {
+                        return errno(-11); // EAGAIN
+                    }
+                    unsafe {
+                        process::scheduler();
                     }
                 }
-                return i;
             }
             k if k == process::FD_SOCKET
                 || k == process::FD_PTY_MASTER
@@ -1256,6 +1292,17 @@ pub(crate) fn do_ioctl(fd: usize, cmd: usize, arg: usize) -> usize {
     // Como no do_ioctl_linux: o request e 32 bits; mascara p/ nao
     // depender de como o userland estende p/ 64 bits.
     let cmd = cmd as u32 as usize;
+    // FIONBIO: O_NONBLOCK em qualquer fd (paridade com o caminho Linux).
+    if cmd == 0x5421 {
+        if arg == 0 || !user_range_ok(arg, 4) {
+            return errno(-14);
+        }
+        let on = unsafe { *(arg as *const u32) } != 0;
+        unsafe {
+            process::fd_set_nonblock(fd, on);
+        }
+        return 0;
+    }
     match unsafe { process::fd_get(fd) } {
         Some(entry) if entry.kind as usize == process::FD_FB0 => {
             if cmd == FB_FLUSH {

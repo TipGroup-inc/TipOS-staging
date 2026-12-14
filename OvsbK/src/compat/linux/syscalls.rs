@@ -58,6 +58,7 @@ pub(crate) const AT_FDCWD: usize = (-100isize) as usize;
 const AT_SYMLINK_NOFOLLOW: usize = 0x100;
 
 const O_ACCMODE: usize = 0o3;
+const O_NONBLOCK: usize = 0o4000;
 const O_WRONLY: usize = 0o1;
 const O_RDWR: usize = 0o2;
 const O_CREAT: usize = 0o100;
@@ -1075,7 +1076,17 @@ fn open_node(node: VfsNode, flags: usize) -> u64 {
                     match unsafe {
                         process::fd_alloc(process::FD_PTY_MASTER as u8, master_ep as u16)
                     } {
-                        Some(fd) => fd as u64,
+                        Some(fd) => {
+                            // Master nasce non-blocking: o terminal-emulador
+                            // (st) multiplexa com select e faz read em loop
+                            // ate -1; um read blocking no fim do loop trava
+                            // o processo inteiro (teclas param de chegar).
+                            // Quem quiser blocking limpa com fcntl.
+                            unsafe {
+                                process::fd_set_nonblock(fd, true);
+                            }
+                            fd as u64
+                        }
                         None => {
                             crate::pty::pty_destroy_by_master(master_ep);
                             errno(-24)
@@ -1215,7 +1226,16 @@ pub(crate) fn do_openat(dirfd: usize, path_addr: usize, flags: usize) -> u64 {
         };
         resolve_path(s, flags & O_NOFOLLOW == 0)
     };
-    open_node(resolved, flags)
+    let fd = open_node(resolved, flags);
+    // O_NONBLOCK do open vale para QUALQUER tipo de fd. O st abre o master
+    // do pty (e talvez o event0) com O_NONBLOCK; ignorar isso deixava o fd
+    // blocking e o read do master travava o terminal depois da 1a tecla.
+    if (fd as i64) >= 0 && flags & O_NONBLOCK != 0 {
+        unsafe {
+            process::fd_set_nonblock(fd as usize, true);
+        }
+    }
+    fd
 }
 
 /// getdents64(fd, buf, count): lista um diretorio aberto.
@@ -1291,6 +1311,19 @@ fn do_ioctl_linux(fd: usize, cmd: usize, arg: usize) -> u64 {
             return ioctl_tty(fd, cmd, arg);
         }
     };
+    // FIONBIO (0x5421): liga/desliga O_NONBLOCK em QUALQUER fd. Antes só
+    // valia p/ socket; o st usa no master do pty e, sem isso, o read dele
+    // ficava blocking e travava o terminal (sem processar mais teclas).
+    if cmd == 0x5421 {
+        if arg == 0 || !syscall::user_range_ok(arg, 4) {
+            return errno(-14);
+        }
+        let on = unsafe { *(arg as *const u32) } != 0;
+        unsafe {
+            process::fd_set_nonblock(fd, on);
+        }
+        return 0;
+    }
     if entry.kind as usize == process::FD_FB0 {
         return ioctl_fb_linux(fd, cmd, arg);
     }
