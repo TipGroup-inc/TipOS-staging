@@ -466,6 +466,13 @@ pub(crate) fn do_write(fd: usize, buf_addr: usize, count: usize) -> usize {
             let data = unsafe {
                 core::slice::from_raw_parts(buf_addr as *const u8, core::cmp::min(count, 4096))
             };
+            // Entrada do terminal: o que o st escreve no MASTER (teclas do
+            // usuário) passa pela disciplina de linha (echo, modo canônico,
+            // erase/kill, ICRNL). Sem isso o termios mentia ICANON|ECHO e
+            // ninguém fazia o trabalho — o shell no st ficava "mudo".
+            if k == process::FD_PTY_MASTER {
+                return crate::pty::pty_input(entry.sock as usize, data);
+            }
             // ONLCR (saida do pty slave): o ash escreve "\n" e o st
             // (emulador de terminal) interpreta LF so como "desce
             // uma linha" — sem o "\r" o cursor nao volta a coluna 0

@@ -1381,15 +1381,24 @@ fn ioctl_pty_master(master_ep: usize, cmd: usize, arg: usize) -> u64 {
             fill_termios(arg, master_ep);
             0
         }
-        TCSETS | TCSETSW | TCSETSF => 0,
-        // Grupo de processos em primeiro plano: aceita (job control).
+        TCSETS | TCSETSW | TCSETSF => {
+            apply_termios(arg, master_ep);
+            0
+        }
+        // Grupo de processos em primeiro plano (job control): guarda o
+        // pid que o shell/terminal setar e devolve no TIOCGPGRP.
         TIOCGPGRP => {
             if arg != 0 && syscall::user_range_ok(arg, 4) {
-                w32(arg, 0, 1);
+                w32(arg, 0, crate::pty::pty_fg_pid(master_ep) as u32);
             }
             0
         }
-        TIOCSPGRP => 0,
+        TIOCSPGRP => {
+            if arg != 0 && syscall::user_range_ok(arg, 4) {
+                crate::pty::pty_set_fg_pid(master_ep, r32(arg, 0) as usize);
+            }
+            0
+        }
         // Nao rastreamos bytes pendentes: 0 (nada a ler) e seguro.
         FIONREAD => {
             if arg != 0 && syscall::user_range_ok(arg, 4) {
@@ -1402,8 +1411,9 @@ fn ioctl_pty_master(master_ep: usize, cmd: usize, arg: usize) -> u64 {
     }
 }
 
-/// struct termios padrao (60 bytes) de um pty: icanon+echo, 38400.
-/// Usado pelo TCGETS tanto no slave quanto no master (o st le os dois).
+/// struct termios (60 bytes) do pty: o guardado pela disciplina de
+/// linha (iflag/oflag/lflag/cc). Usado pelo TCGETS tanto no slave
+/// quanto no master (o st le os dois).
 fn fill_termios(arg: usize, ep: usize) {
     if arg == 0 || !syscall::user_range_ok(arg, 60) {
         return;
@@ -1411,25 +1421,32 @@ fn fill_termios(arg: usize, ep: usize) {
     for i in 0..60 {
         w8(arg, i, 0);
     }
-    // c_iflag = BRKINT|ICRNL|IXON (0x500), c_oflag = OPOST|ONLCR
-    // (o armazenado no pty: o shell le e devolve no TCSETS),
-    // c_cflag = CS8|CREAD|B38400 (0x1CB), c_lflag = ICANON|ECHO|ISIG.
-    // Valores do Linux.
-    w32(arg, 0, 0x500); // c_iflag
-    w32(arg, 4, crate::pty::pty_oflag(ep)); // c_oflag
-    w32(arg, 8, 0x1CB); // c_cflag
-    w32(arg, 12, 0xA3B); // c_lflag
+    let (iflag, oflag, lflag, cc) = crate::pty::pty_termios(ep);
+    w32(arg, 0, iflag); // c_iflag
+    w32(arg, 4, oflag); // c_oflag
+    w32(arg, 8, 0x1CB); // c_cflag = CS8|CREAD|B38400
+    w32(arg, 12, lflag); // c_lflag
     w8(arg, 16, 0); // c_line
-    // c_cc: VINTR, VQUIT, VERASE, VKILL, VEOF, VTIME, VMIN, VSTART, VSTOP
-    w8(arg, 17, 3);
-    w8(arg, 18, 28);
-    w8(arg, 19, 127);
-    w8(arg, 20, 21);
-    w8(arg, 21, 4);
-    w8(arg, 22, 0);
-    w8(arg, 23, 1);
-    w8(arg, 25, 17);
-    w8(arg, 26, 19);
+    // c_cc (19 bytes no Linux x86-64): VINTR..VEOL2.
+    for i in 0..19 {
+        w8(arg, 17 + i, cc[i]);
+    }
+}
+
+/// Aplica um TCSETS: guarda iflag/oflag/lflag/c_cc no pty. É o que faz o
+/// modo raw de editores (vi, less) e o no-echo de senha funcionarem.
+fn apply_termios(arg: usize, ep: usize) {
+    if arg == 0 || !syscall::user_range_ok(arg, 36) {
+        return;
+    }
+    let iflag = r32(arg, 0);
+    let oflag = r32(arg, 4);
+    let lflag = r32(arg, 12);
+    let mut cc = [0u8; 32];
+    for i in 0..19 {
+        cc[i] = unsafe { *((arg + 17 + i) as *const u8) };
+    }
+    crate::pty::pty_set_termios(ep, iflag, oflag, lflag, &cc);
 }
 
 /// ioctls do pty slave (/dev/pts/N): TIOCSCTTY (no-op), TCGETS/TCSETS
@@ -1450,11 +1467,16 @@ fn ioctl_pty_slave(slave_ep: usize, cmd: usize, arg: usize) -> u64 {
         TIOCSCTTY => 0, // no-op: um so terminal, sem sessoes
         TIOCGPGRP => {
             if arg != 0 && syscall::user_range_ok(arg, 4) {
-                w32(arg, 0, 1);
+                w32(arg, 0, crate::pty::pty_fg_pid(slave_ep) as u32);
             }
             0
         }
-        TIOCSPGRP => 0,
+        TIOCSPGRP => {
+            if arg != 0 && syscall::user_range_ok(arg, 4) {
+                crate::pty::pty_set_fg_pid(slave_ep, r32(arg, 0) as usize);
+            }
+            0
+        }
         FIONREAD => {
             if arg != 0 && syscall::user_range_ok(arg, 4) {
                 w32(arg, 0, 0);
@@ -1467,13 +1489,9 @@ fn ioctl_pty_slave(slave_ep: usize, cmd: usize, arg: usize) -> u64 {
             0
         }
         TCSETS | TCSETSW | TCSETSF => {
-            // Guarda o c_oflag (offset 4) p/ a disciplina de saida
-            // (ONLCR): o ash le o termios, muda o lflag e devolve —
-            // o oflag vem junto. O resto continua ignorado.
-            if arg != 0 && syscall::user_range_ok(arg, 60) {
-                let oflag = r32(arg, 4);
-                crate::pty::pty_set_oflag(slave_ep, oflag);
-            }
+            // Guarda o termios inteiro: o ash muda o lflag (modo raw do
+            // editor de linha) e o oflag (ONLCR da saida).
+            apply_termios(arg, slave_ep);
             0
         }
         TIOCGWINSZ => {
