@@ -30,6 +30,8 @@ mantê-los atualizados.
 |-----|-------------|
 | `MANUAIS-CADEIA-X11.md` | Manuais da cadeia Unix → X11 → FVWM/Xterm |
 | `MANUAIS-THREADS.md` | Manuais de threads e o que faltava implementar |
+| `HOTSPOT-PORTING.md` | Manual de como portar o HotSpot do OpenJDK para um SO próprio, com tabela de erros prováveis |
+| `JIT-GC.md` | Estudo do JIT (C1/C2) e dos GCs (G1/ZGC) do HotSpot 26 |
 
 ## Planos e arquivos da fase de organização
 
