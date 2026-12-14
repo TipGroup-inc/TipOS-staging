@@ -1265,9 +1265,10 @@ pub(crate) fn do_brk(addr: usize) -> usize {
 }
 
 pub(crate) fn do_close(fd: usize) -> usize {
-    if fd <= 2 {
-        return 0; // stdin/stdout/stderr sempre abertos
-    }
+    // POSIX: 0/1/2 são fecháveis como qualquer fd. O xterm faz
+    // `for (i=0;i<=2;i++){ close(i); dup(ttyfd); }` para pôr o pty no
+    // stdio do filho; com o close bloqueado os dup caíam em fds altos e
+    // o shell rodava no console em vez da janela.
     // NOTA: o destroy do endpoint de socket e feito pelo fd_close()
     // abaixo (ponto unico). Destruir aqui E no fd_close() decrementava
     // o refcount DUAS vezes por close: o primeiro close() de um pipe

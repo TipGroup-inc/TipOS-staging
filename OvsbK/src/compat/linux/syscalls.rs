@@ -3305,6 +3305,11 @@ pub fn linux_syscall_dispatch(
                 }
             }
         }
+        // Grupos de processo: sem modelo de grupos, cada processo é o seu
+        // (pid). setpgid aceita; o ash usa p/ habilitar job control no tty
+        // ("sh: can't access tty" vinha do getpgrp sem implementação).
+        109 => 0,                            // setpgid
+        111 => process::current_pid() as u64, // getpgrp
         112 => process::current_pid() as u64, // setsid
         115 => 0,                              // getgroups
         116 => 0,                              // setgroups

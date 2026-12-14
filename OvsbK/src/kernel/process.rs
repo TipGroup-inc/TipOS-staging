@@ -544,7 +544,10 @@ pub unsafe fn fd_alloc(kind: u8, sock: u16) -> Option<usize> {
     if pcb.is_null() {
         return None;
     }
-    let mut fd = FD_FIRST;
+    // Começa em 0: 0/1/2 são fds normais e, se o programa os fechou,
+    // o próximo dup/open DEVE reusá-los (o xterm fecha 0/1/2 e dá dup do
+    // pty; sem isso os dups caíam em 3/4/5 e o shell ficava sem stdio).
+    let mut fd = 0;
     while fd < FD_TABLE_SIZE {
         if (*pcb).fds[fd].kind as usize == FD_NONE {
             (*pcb).fds[fd] = FdEntry {
