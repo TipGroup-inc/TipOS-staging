@@ -37,6 +37,8 @@ mantê-los atualizados.
 
 | Doc | O que conta |
 |-----|-------------|
+| `SYSCALL-ABI.md` | Plano para centralizar a ABI de syscall (int 0x80 → `syscall` quando precisar) |
+| `CR3-COW-PLANO.md` | Plano do espaço de endereço por processo (CR3) + COW |
 | `Kora os Doc v1.md` | Plano de desenvolvimento quando o projeto se chamava "Kora os" |
 | `tipos-plano.md` | Plano de migração OvsbMkM → TipOS (checklist concluída) |
 | `tipos-vision.md` | Visão do sistema na fase de organização |
