@@ -18,7 +18,7 @@ KERNEL_ENV    := $(if $(OVSB_OS_ROOT),OVSB_OS_ROOT=$(OVSB_OS_ROOT),) \
                  TIPOS_USERLAND=$(TIPOS_USERLAND)
 
 # Metas que sempre executam
-.PHONY: all kernel iso disk run run-curses run-test clean userland userland-bin FORCE userland-tipos ovsb-userland
+.PHONY: all kernel iso disk run run-curses run-test clean userland userland-bin FORCE userland-tipos ovsb-userland modules
 
 # FORCE: disk.img é reconstruído em todo `make run*` — assim os 4 executáveis
 # embutidos (assets/x11-runtime.tar.gz) e o boot.conf mais recentes entram
@@ -41,10 +41,16 @@ ovsb-userland:
 		echo "AVISO: OvsbOs não encontrado — initramfs em modo stub, baka~ >_<"; \
 	fi
 
+# modules: jimage /lib/modules (java.base) embutido no boot.
+# Rápido: extrai do jimage do JDK do host em vez de recompilar o JDK
+# inteiro com javac (que levava horas). Ver o script.
+modules:
+	sh userland-tipos/hotspot/scripts/make-modules.sh
+
 # kernel: compila o kernel Rust do OvsbK ~ cargo build, kyun!
 # Passa OVSB_OS_ROOT (userland do OvsbOs) e TIPOS_USERLAND (overlay do
 # TipOS) pro build.rs embutir tudo no initramfs, hihi~
-kernel: ovsb-userland userland-tipos
+kernel: ovsb-userland userland-tipos modules
 	$(KERNEL_ENV) $(MAKE) -C $(KERNEL_DIR)
 
 # iso: gera ISO bootável com o kernel.elf do OvsbK
@@ -74,7 +80,7 @@ userland: disk.img
 # 0x35000000, ~0x354908e0 no fim). Com menos de ~896 MB o loader
 # escreve em RAM que não existe, X/fvwm/st somem sem erro e sobra só
 # o cursor do X na tela. Documentado em docs/desktop-requirements.md.
-RUN_RAM ?= 4G
+RUN_RAM ?= 4048m
 
 # run: QEMU com VGA std
 run: all disk.img
