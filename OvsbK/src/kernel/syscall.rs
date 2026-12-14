@@ -1576,7 +1576,8 @@ pub(crate) fn do_waitpid(pid: usize, status_addr: usize, options: usize) -> usiz
 pub(crate) fn do_fork(frame: *mut Frame) -> usize {
     let ctx = ret_ctx(frame);
     let f = unsafe { &*frame };
-    match unsafe { process::fork_current(f, &ctx, None) } {
+    // fork nativo: espaço de endereço novo (cópia profunda das tabelas).
+    match unsafe { process::fork_current(f, &ctx, None, false) } {
         0 => errno(-12), // ENOMEM
         pid => pid,
     }

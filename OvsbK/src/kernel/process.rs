@@ -270,6 +270,13 @@ pub struct PCB {
     /// (pid 6, 2026-12-04: 1 qword 0x51410c0 -> 0x202).
     pub frame_snap: [usize; 5],
     pub frame_snap_valid: bool,
+    /// PML4 (espaço de endereço) do processo. Threads (CLONE_VM)
+    /// compartilham a do grupo; kernel threads apontam para a do
+    /// bootstrap (sem dono).
+    pub pml4: usize,
+    /// true = este PCB tem uma referência no refcount de espaços de
+    /// endereço (paging::as_release no remove_process).
+    pub pml4_ref: bool,
 }
 
 /// Arena de stacks de usuario (RAM, identity-mapped): 0x04000000,
@@ -708,6 +715,10 @@ pub unsafe fn create_process() -> *mut PCB {
     (*pcb).kernel_stack_top = 0;
     (*pcb).brk_base = 0;
     (*pcb).brk_end = 0;
+    // Por default herda o espaço de endereço ativo sem ser dono (kernel
+    // threads). fork/thread/execve ajustam depois.
+    (*pcb).pml4 = crate::paging::pml4_address() as usize;
+    (*pcb).pml4_ref = false;
     (*pcb).prio = 0;
     (*pcb).last_run_ms = 0;
     (*pcb).dyn_base = 0;
@@ -912,6 +923,10 @@ pub unsafe fn remove_process(p: *mut PCB) {
         q = (*q).next;
     }
     crate::futex::remove_pid((*p).pid);
+    if (*p).pml4_ref {
+        crate::paging::as_release((*p).pml4);
+        (*p).pml4_ref = false;
+    }
     free_user_stack((*p).user_stack_base);
     free_kernel_stack((*p).kernel_stack_top);
     alloc::alloc::dealloc(p as *mut u8, Layout::new::<PCB>());
@@ -942,6 +957,13 @@ pub unsafe fn create_user_process_at(
     (*pcb).user_stack_base = stack_base;
     (*pcb).user_stack_size = stack_size;
     (*pcb).kernel_stack_top = alloc_kernel_stack();
+    // Espaço de endereço próprio: cópia do atual, que já contém a imagem
+    // carregada por quem chamou. Se não houver frames, segue no atual.
+    let as_ = crate::paging::clone_address_space();
+    if as_ != 0 {
+        (*pcb).pml4 = as_;
+        (*pcb).pml4_ref = true;
+    }
     let n = core::cmp::min(name.len(), 63);
     core::ptr::copy_nonoverlapping(
         name.as_bytes().as_ptr(),
@@ -1024,6 +1046,7 @@ pub unsafe fn fork_current(
     frame: &crate::syscall::Frame,
     ret_ctx: &[usize; 5],
     child_rsp: Option<usize>,
+    share_vm: bool,
 ) -> usize {
     let parent = current_pcb();
     if parent.is_null() || !(*parent).is_user {
@@ -1032,6 +1055,25 @@ pub unsafe fn fork_current(
     let child = create_process();
     if child.is_null() {
         return 0;
+    }
+    // Espaço de endereço do filho: thread (CLONE_VM) COMPARTILHA a PML4 do
+    // grupo (+1 ref no refcount); fork/vfork ganha uma cópia profunda das
+    // tabelas. Nos dois casos os frames mapeados continuam os mesmos
+    // (a arena anônima é herdada por refcount), então a visão de memória
+    // do filho é a de hoje; o que muda é que cada árvore é privada.
+    if share_vm {
+        (*child).pml4 = (*parent).pml4;
+        (*child).pml4_ref = (*parent).pml4_ref;
+        if (*child).pml4_ref {
+            crate::paging::as_retain((*child).pml4);
+        }
+    } else {
+        let as_ = crate::paging::clone_address_space();
+        if as_ == 0 {
+            return 0;
+        }
+        (*child).pml4 = as_;
+        (*child).pml4_ref = true;
     }
     (*child).is_user = true;
     (*child).ppid = (*parent).pid;
@@ -1225,7 +1267,8 @@ pub unsafe fn fork_thread(
         return 0;
     }
     let parent_tgid = (*parent).tgid;
-    let pid = fork_current(frame, ret_ctx, child_stack);
+    // Thread de verdade: compartilha a PML4 do grupo (CLONE_VM).
+    let pid = fork_current(frame, ret_ctx, child_stack, true);
     if pid == 0 {
         return 0;
     }
@@ -1734,6 +1777,11 @@ pub unsafe fn scheduler() {
     // Atualiza o PID atual para o do proximo processo antes do switch.
     CURRENT_PID = (*next).pid;
 
+    // Troca o espaço de endereço (CR3) antes de entrar no próximo. O kernel
+    // está mapeado em todas as PML4, então a stack de kernel atual continua
+    // válida depois da troca. Threads compartilham a mesma PML4 (no-op).
+    crate::paging::switch_to((*next).pml4);
+
     if (*next).is_user {
         // Cada processo user tem a sua stack de kernel: a TSS rsp0 e o
         // stub `syscall` (STAR) passam a usa-la. Sem isso, dois users
@@ -1817,6 +1865,7 @@ extern "C" {
 /// (context_switch.asm). Nunca retorna.
 pub unsafe fn enter_userland(pcb: *mut PCB) -> ! {
     (*pcb).entered = true;
+    crate::paging::switch_to((*pcb).pml4);
     // A partir daqui o scheduler esta ativo (ha userland rodando);
     // e seguro ceder a CPU (ex.: vq_wait do virtio-gpu).
     SCHED_ACTIVE = true;

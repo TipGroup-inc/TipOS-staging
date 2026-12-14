@@ -2114,7 +2114,8 @@ fn do_sigreturn_linux() -> u64 {
 fn do_fork_linux(child_stack: Option<usize>) -> u64 {
     let frame = unsafe { &*star::user_frame() };
     let ctx = star::user_ret_ctx();
-    match unsafe { process::fork_current(frame, &ctx, child_stack) } {
+    // fork/vfork: espaço de endereço novo (cópia profunda das tabelas).
+    match unsafe { process::fork_current(frame, &ctx, child_stack, false) } {
         0 => errno(-12),
         pid => pid as u64,
     }

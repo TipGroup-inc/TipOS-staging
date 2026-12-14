@@ -1,8 +1,14 @@
 <!-- moe moe kyun <3 -->
 # Plano: espaço de endereço por processo (CR3) + COW
 
-> **Status:** plano (não implementado). Documento criado ao fim da sessão que
-> fez a JVM rodar com JIT; o redesign é grande demais para uma pancada só.
+> **Status:** primeira etapa implementada (2026-12-14): PML4/PDP/PD/PT por
+> processo em `paging.rs`, troca de CR3 no escalonador, `CLONE_VM`
+> compartilhando a PML4 (refcount) e fork com cópia profunda das tabelas.
+> Os frames mapeados ainda são compartilhados (a arena anônima herda por
+> refcount): **COW e futex por espaço continuam pendentes**.
+>
+> Verificado com o desktop (`desktop=1 EXC=0`) e com a JVM completa
+> (`JNI_CreateJavaVM -> 0`, `Hello` imprime a frase, `EXC=0`).
 
 ## Por que
 
