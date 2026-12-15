@@ -1587,6 +1587,9 @@ pub static FILES: &[InitFile] = &[
 /// O VFS (syscalls.rs) resolve estes links ao abrir/executar/listar.
 /// Sao so entradas na tabela — nao ha inodes de link no disco.
 pub static LINKS: &[(&str, &str)] = &[
+    // `java` no PATH: o binario e /bin/jvm (o tipsh tambem tem o
+    // builtin `java`/`jvm`). Sem isso o sh do xterm nao acha o java.
+    ("/bin/java", "/bin/jvm"),
     ("/bin/sh", "/bin/busybox"),
     ("/bin/ash", "/bin/busybox"),
     ("/bin/ls", "/bin/busybox"),
