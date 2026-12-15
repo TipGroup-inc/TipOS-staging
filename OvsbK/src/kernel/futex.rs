@@ -24,6 +24,9 @@ const MAX_WAITERS: usize = 64;
 #[derive(Clone, Copy)]
 struct Waiter {
     used: bool,
+    /// Espaco de endereco do waiter (tgid): o mesmo endereco virtual em
+    /// processos diferentes NAO e o mesmo futex.
+    asid: usize,
     addr: usize,
     pid: usize,
     /// Endereço do PCB no enfileiramento (usize p/ o static ser Send).
@@ -42,6 +45,7 @@ struct Inner {
 static INNER: Mutex<Inner> = Mutex::new(Inner {
     waiters: [Waiter {
         used: false,
+        asid: 0,
         addr: 0,
         pid: 0,
         pcb: 0,
@@ -90,11 +94,13 @@ pub fn wait(addr: usize, val: u32, timeout_ptr: usize) -> isize {
         return -11; // EAGAIN
     }
     let pid = crate::process::current_pid();
+    let asid = crate::process::current_tgid();
     let pcb = unsafe { crate::process::current_pcb_pub() } as usize;
     let mut slot = None;
     for w in inner.waiters.iter_mut() {
         if !w.used {
             w.used = true;
+            w.asid = asid;
             w.addr = addr;
             w.pid = pid;
             w.pcb = pcb;
@@ -129,6 +135,7 @@ pub fn wait(addr: usize, val: u32, timeout_ptr: usize) -> isize {
 
 /// FUTEX_WAKE: acorda até `n` waiters do endereço. Retorna quantos.
 pub fn wake(addr: usize, n: usize) -> usize {
+    let asid = crate::process::current_tgid();
     let mut woken = 0;
     let mut pids = [0usize; MAX_WAITERS];
     {
@@ -137,7 +144,7 @@ pub fn wake(addr: usize, n: usize) -> usize {
             if woken >= n {
                 break;
             }
-            if w.used && w.addr == addr {
+            if w.used && w.addr == addr && w.asid == asid {
                 w.used = false;
                 pids[woken] = w.pid;
                 woken += 1;

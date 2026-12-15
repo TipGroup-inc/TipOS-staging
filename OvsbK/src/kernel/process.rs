@@ -1364,24 +1364,6 @@ pub unsafe fn kill_thread_group(tgid: usize, keep_pid: usize) {
     }
 }
 
-/// Debug do port: despeja a lista de processos no serial. Chamado pelo
-/// do_waitpid quando ele parece preso (o shell gira esperando um filho
-/// que nunca muda de estado).
-pub unsafe fn dump_processes() {
-    crate::serial_write_str("== processos:\n");
-    let mut p = PROCESS_LIST;
-    while !p.is_null() {
-        crate::serial_write_str("  pid=");
-        crate::serial_write_num((*p).pid);
-        crate::serial_write_str(" ppid=");
-        crate::serial_write_num((*p).ppid);
-        crate::serial_write_str(" state=");
-        crate::serial_write_num((*p).state as usize);
-        crate::serial_write_str("\n");
-        p = (*p).next;
-    }
-}
-
 /// Escalonador round-robin cooperativo.
 ///
 /// Seleciona o proximo processo RUNNING diferente do atual e faz a troca

@@ -59,6 +59,11 @@ pub const SYS_NANOSLEEP: usize = 37;
 /// stat(path, buf): stat mínimo (struct stat do Linux x86-64, 144 B).
 pub const SYS_STAT: usize = 38;
 pub const SYS_FSTAT: usize = 39;
+/// clone(flags, stack, ptid, tls, ctid): cria thread de verdade
+/// (espaco de endereco compartilhado) quando CLONE_VM sem CLONE_VFORK.
+pub const SYS_CLONE: usize = 40;
+/// gettid(): pid da thread chamadora (o getpid devolve o tgid).
+pub const SYS_GETTID: usize = 41;
 
 pub const SYS_EXIT: usize = 1;
 pub const SYS_WRITE: usize = 2;
@@ -1629,15 +1634,32 @@ pub(crate) fn do_waitpid(pid: usize, status_addr: usize, options: usize) -> usiz
             return errno(-10); // ECHILD
         }
         unsafe {
-            // Debug do port: se o waitpid ficar girando muito, mostra
-            // quem ainda esta na lista (uma vez so).
-            static mut GIROS: u64 = 0;
-            GIROS += 1;
-            if GIROS == 20_000_000 {
-                process::dump_processes();
-            }
             process::scheduler();
         }
+    }
+}
+
+/// clone(flags, stack, parent_tidptr, tls, child_tidptr) pela ABI nativa.
+/// Mesma semantica do clone do Linux: CLONE_VM sem CLONE_VFORK = thread
+/// real (espaco de endereco compartilhado, tgid do grupo); o resto cai
+/// no fork normal. O HotSpot usa isso no os::create_thread (antes era
+/// fork, e cada "thread" virava um processo com memoria copiada).
+fn do_clone(frame: *mut Frame, flags: usize, stack: usize,
+            parent_tidptr: usize, tls: usize, child_tidptr: usize) -> usize {
+    const CLONE_VM: usize = 0x100;
+    const CLONE_VFORK: usize = 0x4000;
+    if flags & CLONE_VM != 0 && flags & CLONE_VFORK == 0 {
+        let f = unsafe { &*frame };
+        let ctx = ret_ctx(frame);
+        let st = if stack != 0 { Some(stack) } else { None };
+        match unsafe {
+            process::fork_thread(f, &ctx, st, tls, parent_tidptr, child_tidptr, flags)
+        } {
+            0 => errno(-12),
+            pid => pid,
+        }
+    } else {
+        do_fork(frame)
     }
 }
 
@@ -1967,6 +1989,15 @@ pub(crate) fn do_exit(code: usize) -> usize {
             (*pcb).brk_end = 0;
             (*pcb).exit_code = code;
             (*pcb).state = process::ProcState::Zombie;
+            // Lider do grupo saindo = processo terminando: elimina as
+            // outras threads. O exit() cru (ex.: o launcher da JVM chama
+            // SYS_EXIT direto) so encerra a thread chamadora; as demais
+            // ficavam parkeadas/girando e o waitpid do pai nunca voltava
+            // (2026-12-15). No Linux isso e o exit_group; aqui o lider
+            // saindo ja encerra o grupo (documentado).
+            if (*pcb).pid == (*pcb).tgid {
+                process::kill_thread_group((*pcb).tgid, (*pcb).pid);
+            }
         }
         serial_write_str(" found\n");
     } else {
@@ -2076,6 +2107,8 @@ pub extern "C" fn syscall_dispatch(frame: *mut Frame) {
         // fstat por fd (struct stat do Linux, mesmo layout do musl): o
         // VFS de compat ja sabe statar um descritor (stat_fd).
         SYS_FSTAT => crate::compat::linux::syscalls::stat_fd(f.rdi, f.rsi) as usize,
+        SYS_CLONE => do_clone(frame, f.rdi, f.rsi, f.rdx, f.r10, f.r8),
+        SYS_GETTID => process::current_pid(),
         // Numeros do ABI Linux que a musl emite mesmo em binario nativo
         // (o shim do TipOS nao cobre tudo): o fstatat0 do JDK usa
         // statx(332) ou newfstatat(262) e, sem eles, Files.isRegularFile
