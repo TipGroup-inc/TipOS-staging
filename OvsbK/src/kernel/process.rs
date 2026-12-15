@@ -668,9 +668,12 @@ pub unsafe fn fd_close(fd: usize) -> bool {
     if entry.kind as usize == FD_SOCKET {
         crate::socket::destroy(entry.sock as usize);
     }
-    // pty: fechar o master destroi o pty (o slave ve EOF); fechar o
-    // slave destroi so o endpoint slave (o master ve EOF).
+    // pty: fechar o master solta o fd e o pin do pty (o slave ve EOF);
+    // fechar o slave solta so a referencia do fd (o pin do pty mantem o
+    // par vivo ate o master fechar).
     if entry.kind as usize == FD_PTY_MASTER {
+        // Solta a referencia deste fd e depois o pin do pty.
+        crate::socket::destroy(entry.sock as usize);
         crate::pty::pty_destroy_by_master(entry.sock as usize);
     }
     if entry.kind as usize == FD_PTY_SLAVE {

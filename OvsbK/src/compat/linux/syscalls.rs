@@ -1093,6 +1093,10 @@ fn open_node(node: VfsNode, flags: usize) -> u64 {
                         process::fd_alloc(process::FD_PTY_MASTER as u8, master_ep as u16)
                     } {
                         Some(fd) => {
+                            // O endpoint nasceu com o pin do pty; o fd
+                            // precisa da referencia dele (fechar o fd
+                            // nao pode matar o par pty).
+                            crate::socket::add_ref(master_ep);
                             // Master nasce non-blocking: o terminal-emulador
                             // (st) multiplexa com select e faz read em loop
                             // ate -1; um read blocking no fim do loop trava
@@ -1119,7 +1123,12 @@ fn open_node(node: VfsNode, flags: usize) -> u64 {
                     match unsafe {
                         process::fd_alloc(process::FD_PTY_SLAVE as u8, slave_ep as u16)
                     } {
-                        Some(fd) => fd as u64,
+                        Some(fd) => {
+                            // Referencia do fd ao endpoint (o pty ja tem
+                            // o pin dele).
+                            crate::socket::add_ref(slave_ep);
+                            fd as u64
+                        }
                         None => errno(-24),
                     }
                 }

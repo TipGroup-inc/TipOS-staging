@@ -105,6 +105,11 @@ pub fn pty_create() -> Option<(usize, usize, u8)> {
         }
     };
     crate::socket::finish_connect(master, slave);
+    // As duas pontas nascem com 1 referencia cada: o pin do pty. O par
+    // so morre quando o pty e destruido (pty_destroy_by_master); cada
+    // fd aberto segura a referencia dele por cima (DevPtmx/DevPts,
+    // dup e fork). Sem o pin, o close do slave no openpty matava o
+    // endpoint e o master ficava sem peer (xterm sem entrada).
     let mut ptys = PTYS.lock();
     // Aloca o primeiro slot livre; o numero e o indice do slot.
     for (i, p) in ptys.iter_mut().enumerate() {
@@ -390,16 +395,18 @@ pub fn pty_input(master_ep: usize, data: &[u8]) -> usize {
     data.len()
 }
 
-/// Libera um pty (quando o master fecha). Destroi o endpoint master
-/// e remove o pty da tabela (novos open de /dev/pts/N falham). O
-/// endpoint slave NAO e destruido aqui: um slave ja aberto (no shell)
-/// continua valido e ve EOF (peer morto) no read / EPIPE no write —
-/// e o proprio close do slave que o destroi (ver fd_close).
+/// Libera um pty (quando o master fecha): solta o pin das duas pontas
+/// e remove o pty da tabela (novos open de /dev/pts/N falham). Um slave
+/// ja aberto (no shell) continua valido pela referencia do fd e ve EOF
+/// (peer morto) no read / EPIPE no write.
 pub fn pty_destroy_by_master(master_ep: usize) {
     let mut ptys = PTYS.lock();
     for p in ptys.iter_mut() {
         if p.used && p.master_ep == master_ep {
+            // O pty segura um pin em cada ponta (ver pty_create); os
+            // fds que ainda existirem continuam com a referencia deles.
             crate::socket::destroy(p.master_ep);
+            crate::socket::destroy(p.slave_ep);
             *p = Pty::empty();
             return;
         }
