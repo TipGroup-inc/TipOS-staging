@@ -348,15 +348,22 @@ static void run_command(char *line) {
     } else if (starts_with_word(line, "jvm") || starts_with_word(line, "java")) {
         // Bring-up do HotSpot: libjvm linkado (entry _start -> TLS ->
         // JNI_CreateJavaVM). Ver userland-tipos/hotspot/PORT.md.
-        // `jvm [Classe]` / `java [Classe]` roda Classe.main(String[]).
-        char *argv[3];
-        argv[0] = "/bin/jvm";
-        argv[1] = NULL;
-        argv[2] = NULL;
+        // `jvm [flags] Classe [args]` / `java ...` roda Classe.main:
+        // separa os argumentos por espaco (o launcher distingue flags
+        // da classe e monta o String[] do main).
+        char *argv[10];
+        int ac = 0;
+        argv[ac++] = "/bin/jvm";
         char *p = line;
         while (*p && *p != ' ') p++;
-        while (*p == ' ') p++;
-        if (*p) argv[1] = p;
+        while (*p) {
+            while (*p == ' ') p++;
+            if (!*p || ac >= 9) break;
+            argv[ac++] = p;
+            while (*p && *p != ' ') p++;
+            if (*p) *p++ = 0;
+        }
+        argv[ac] = NULL;
         long pid = sys_fork();
         if (pid == 0) {
             sys_execve("/bin/jvm", argv);
