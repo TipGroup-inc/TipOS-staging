@@ -1945,10 +1945,6 @@ pub(crate) fn do_yield() -> usize {
 
 pub(crate) fn do_exit(code: usize) -> usize {
     let pid = process::current_pid();
-    serial_write_str("exit pid=");
-    serial_write_num(pid);
-    serial_write_str(" code=");
-    serial_write_num(code);
     let pcb = unsafe { process::find_pid(pid) };
     if !pcb.is_null() {
         unsafe {
@@ -1999,9 +1995,6 @@ pub(crate) fn do_exit(code: usize) -> usize {
                 process::kill_thread_group((*pcb).tgid, (*pcb).pid);
             }
         }
-        serial_write_str(" found\n");
-    } else {
-        serial_write_str(" NOTFOUND\n");
     }
     // Nunca retorna: o scheduler troca para o proximo processo RUNNING.
     unsafe {
