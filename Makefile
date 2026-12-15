@@ -42,13 +42,19 @@ ovsb-userland:
 # modules: jimage /lib/modules (java.base) embutido no boot.
 # Rápido: extrai do jimage do JDK do host em vez de recompilar o JDK
 # inteiro com javac (que levava horas). Ver o script.
+# O java.base empacotado vem do JDK do host e carrega o grafo de módulos
+# (SystemModules) do JDK inteiro: o jimage precisa ter as classes dos
+# módulos que o javac resolve (jdk.compiler + requires), senão
+# FindClass(com/sun/tools/javac/Main) dá ClassNotFoundException.
 modules:
-	sh userland-tipos/hotspot/scripts/make-modules.sh userland-tipos/build/modules
+	sh userland-tipos/hotspot/scripts/make-modules.sh userland-tipos/build/modules java.base,java.compiler,jdk.compiler,jdk.internal.opt,jdk.zipfs
 
 # kernel: compila o kernel Rust do OvsbK ~ cargo build, kyun!
 # Passa OVSB_OS_ROOT (userland do OvsbOs) e TIPOS_USERLAND (overlay do
 # TipOS) pro build.rs embutir tudo no initramfs, hihi~
-kernel: ovsb-userland userland-tipos modules
+# etc-init entra no kernel via include_bytes!: sem esta dependência o
+# `make kernel` não roda o cargo e a ISO boota com o /etc/init antigo.
+kernel: ovsb-userland userland-tipos modules userland-tipos/etc-init
 	$(KERNEL_ENV) $(MAKE) -C $(KERNEL_DIR)
 
 # iso: gera ISO bootável com o kernel.elf do OvsbK

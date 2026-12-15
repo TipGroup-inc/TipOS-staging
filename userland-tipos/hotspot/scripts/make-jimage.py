@@ -13,6 +13,18 @@
 #   string_bytes    (strings NUL-terminadas)
 #   data            (recursos, comprimidos com header de 29 B + zlib)
 #
+# Além dos recursos, o jimage precisa da ÁRVORE DE DIRETÓRIOS, que o
+# ImageReader usa para montar /modules e /packages (o jrtfs do JVM):
+#   /modules                      module=""  base="/modules"
+#   /modules/<mod>[/<dir>...]      module="modules"  base="<mod>/<dir>..."
+#   /packages                     module=""  base="/packages"
+#   /packages/<pkg>               module="packages" base="<pkg>"
+# O conteúdo de um diretório é a lista u4 LE dos offsets de localização
+# dos filhos; o de /packages/<pkg> é uma lista de pares (u4, u4) onde o
+# segundo é o offset da string do módulo que tem aquele pacote.
+# Sem a árvore o SharedImageReader morre com NPE em getModuleOffset
+# (ImageReader.java:245) ou ao completar "/modules".
+#
 # Uso: make-jimage.py <dir-modulos> <saida>
 import os
 import struct
@@ -24,6 +36,7 @@ VERSION = 0x00010000
 MULT = 0x01000193
 RES_MAGIC = 0xCAFEFAFA
 RES_HDR = struct.Struct("<IQQIIB")  # 29 bytes
+TABLE_LENGTH = 65537  # primo bem maior que o nº de entradas
 
 (ATTR_END, ATTR_MODULE, ATTR_PARENT, ATTR_BASE, ATTR_EXT,
  ATTR_OFF, ATTR_COMP, ATTR_UNCOMP) = range(8)
@@ -91,92 +104,210 @@ def lookup(redirect, length, name):
     return -1
 
 
+def split_resource(path):
+    mod, rel = path[1:].split("/", 1)
+    slash = rel.rfind("/")
+    parent = rel[:slash] if slash >= 0 else ""
+    fname = rel[slash + 1:]
+    dot = fname.rfind(".")
+    if dot > 0:
+        return mod, parent, fname[:dot], fname[dot + 1:]  # sem o ponto: o leitor poe
+    return mod, parent, fname, ""
+
+
+def full_name(e):
+    out = ""
+    if e["module"]:
+        out += "/" + e["module"] + "/"
+    if e["parent"]:
+        out += e["parent"] + "/"
+    out += e["base"]
+    if e["ext"]:
+        out += "." + e["ext"]
+    return out
+
+
+def verify(e, name):
+    """Reproduz o ImageLocation.verify do leitor."""
+    idx = 0
+    if e["module"]:
+        m = e["module"]
+        if not name.startswith("/" + m):
+            return False
+        idx = 1 + len(m)
+        if idx >= len(name) or name[idx] != "/":
+            return False
+        idx += 1
+    if e["parent"]:
+        p = e["parent"]
+        if not name.startswith(p, idx):
+            return False
+        idx += len(p)
+        if idx >= len(name) or name[idx] != "/":
+            return False
+        idx += 1
+    if not name.startswith(e["base"], idx):
+        return False
+    idx += len(e["base"])
+    if e["ext"]:
+        if idx >= len(name) or name[idx] != ".":
+            return False
+        idx += 1
+        if not name.startswith(e["ext"], idx):
+            return False
+        idx += len(e["ext"])
+    return idx == len(name)
+
+
 def main():
     root, out = sys.argv[1], sys.argv[2]
     res = collect(root)
-    n = len(res)
-    L = 65537  # primo bem maior que n
     strings = Strings()
     strings.add("")  # offset 0 = string vazia (atributo ausente lê daqui)
     zip_off = strings.add("zip")
 
-    # 1. dados + atributos por recurso
-    data = bytearray()
-    attrs = {}
+    entries = []
     for path, blob in res:
+        mod, parent, base, ext = split_resource(path)
+        entries.append(dict(name=path, module=mod, parent=parent, base=base,
+                            ext=ext, blob=blob))
+
+    # Árvore /modules: um nó de diretório para cada prefixo de cada recurso.
+    tree = {}
+    for path, _ in res:
+        mod, rel = path[1:].split("/", 1)
+        tree.setdefault("/modules", set()).add("/modules/" + mod)
+        d = "/modules/" + mod
+        for part in rel.split("/")[:-1]:
+            d = d + "/" + part
+            tree.setdefault(d.rsplit("/", 1)[0], set()).add(d)
+        tree.setdefault(d, set()).add(path)
+    for d in sorted(tree):
+        if d == "/modules":
+            module, base = "", "/modules"
+        else:
+            module, base = "modules", d[len("/modules/"):]
+        entries.append(dict(name=d, module=module, parent="", base=base, ext="",
+                            children=sorted(tree[d])))
+
+    # Árvore /packages: pacote = diretório de um .class, por módulo.
+    pkgs = {}
+    for path, _ in res:
+        mod, rel = path[1:].split("/", 1)
+        slash = rel.rfind("/")
+        if slash < 0 or not rel.endswith(".class"):
+            continue
+        pkgs.setdefault(rel[:slash].replace("/", "."), set()).add(mod)
+    entries.append(dict(name="/packages", module="", parent="", base="/packages",
+                        ext="", children=["/packages/" + p for p in sorted(pkgs)]))
+    for p in sorted(pkgs):
+        entries.append(dict(name="/packages/" + p, module="packages", parent="",
+                            base=p, ext="", pairs=sorted(pkgs[p])))
+
+    n = len(entries)
+    L = TABLE_LENGTH
+    if n >= L:
+        raise SystemExit(f"entradas demais para a tabela: {n} >= {L}")
+
+    # 1. dados: recursos primeiro, depois o conteúdo dos diretórios
+    data = bytearray()
+    for e in entries:
+        if "blob" not in e:
+            continue
+        blob = e["blob"]
         comp = zlib.compress(blob, 6)
         if len(comp) + RES_HDR.size < len(blob):
             payload = RES_HDR.pack(RES_MAGIC, len(comp), len(blob), zip_off, 0, 1) + comp
-            csize = len(payload)
+            e["comp"] = len(payload)
         else:
             payload = blob
-            csize = 0
-        off = len(data)
+            e["comp"] = 0
+        e["off"] = len(data)
+        e["uncomp"] = len(blob)
         data += payload
-        mod, rel = path[1:].split("/", 1)
-        slash = rel.rfind("/")
-        parent = rel[:slash] if slash >= 0 else ""
-        fname = rel[slash + 1:]
-        dot = fname.rfind(".")
-        if dot > 0:
-            base, ext = fname[:dot], fname[dot + 1:]  # sem o ponto: o leitor poe
-        else:
-            base, ext = fname, ""
-        vals = [0] * 8
-        vals[ATTR_MODULE] = strings.add(mod)
-        if parent:
-            vals[ATTR_PARENT] = strings.add(parent)
-        vals[ATTR_BASE] = strings.add(base)
-        if ext:
-            vals[ATTR_EXT] = strings.add(ext)
-        vals[ATTR_OFF] = off
-        vals[ATTR_COMP] = csize
-        vals[ATTR_UNCOMP] = len(blob)
-        attrs[path] = attr_stream(vals)
+    for e in entries:
+        if "children" in e:
+            e["off"], e["comp"], e["uncomp"] = len(data), 0, 4 * len(e["children"])
+            data += b"\0" * e["uncomp"]
+        elif "pairs" in e:
+            e["off"], e["comp"], e["uncomp"] = len(data), 0, 8 * len(e["pairs"])
+            data += b"\0" * e["uncomp"]
 
-    # 2. perfect hash
+    # 2. atributos por entrada
+    attrs = {}
+    for e in entries:
+        vals = [0] * 8
+        if e["module"]:
+            vals[ATTR_MODULE] = strings.add(e["module"])
+        if e["parent"]:
+            vals[ATTR_PARENT] = strings.add(e["parent"])
+        vals[ATTR_BASE] = strings.add(e["base"])
+        if e["ext"]:
+            vals[ATTR_EXT] = strings.add(e["ext"])
+        vals[ATTR_OFF] = e["off"]
+        vals[ATTR_COMP] = e["comp"]
+        vals[ATTR_UNCOMP] = e["uncomp"]
+        attrs[e["name"]] = attr_stream(vals)
+
+    # 3. perfect hash sobre TODOS os nomes (recursos + diretórios)
+    names = [e["name"] for e in entries]
     buckets = {}
-    for path, _ in res:
-        buckets.setdefault(h(path) % L, []).append(path)
+    for name in names:
+        buckets.setdefault(h(name) % L, []).append(name)
     redirect = [0] * L
     index_of = {}
-    for slot, names in buckets.items():
-        if len(names) == 1:
+    for slot, group in buckets.items():
+        if len(group) == 1:
             redirect[slot] = -(1 + slot)
-            index_of[names[0]] = slot
+            index_of[group[0]] = slot
     claimed = set(buckets.keys())
     targets = set()
-    for slot, names in buckets.items():
-        if len(names) < 2:
+    for slot, group in buckets.items():
+        if len(group) < 2:
             continue
         seed = 1
         while True:
-            ts = [h(nm, seed) % L for nm in names]
+            ts = [h(nm, seed) % L for nm in group]
             if len(set(ts)) == len(ts) and all(t not in claimed and t not in targets for t in ts):
                 break
             seed += 1
         redirect[slot] = seed
-        for nm, t in zip(names, ts):
+        for nm, t in zip(group, ts):
             index_of[nm] = t
             targets.add(t)
 
-    # 3. locations + offsets table
+    # 4. locations + offsets table
     # offset 0 fica com um stream vazio (ATTR_END): o leitor usa 0 como
-    # "não encontrado", então nenhum recurso pode começar em 0.
+    # "não encontrado", então nenhuma entrada pode começar em 0.
     locs = bytearray(b"\0")
     offsets = [0] * L
-    for path, _ in res:
-        offsets[index_of[path]] = len(locs)
-        locs += attrs[path]
+    loc_of = {}
+    for e in entries:
+        loc_of[e["name"]] = len(locs)
+        offsets[index_of[e["name"]]] = len(locs)
+        locs += attrs[e["name"]]
 
-    # 4. validação (mesma lógica do leitor)
-    for path, _ in res:
-        i = lookup(redirect, L, path)
-        if i < 0 or offsets[i] == 0 and attrs[path] != locs[0:0]:
-            # offsets[i] pode ser 0 legítimo (primeiro recurso); valida pelo attr
-            pass
-        if i != index_of[path]:
-            raise SystemExit(f"perfect hash inválido para {path}")
+    # 5. preenche o conteúdo dos diretórios (agora os offsets são conhecidos)
+    for e in entries:
+        if "children" in e:
+            buf = b"".join(struct.pack("<I", loc_of[c]) for c in e["children"])
+        elif "pairs" in e:
+            buf = b"".join(struct.pack("<II", strings.add(m), strings.add(m))
+                           for m in e["pairs"])
+        else:
+            continue
+        assert len(buf) == e["uncomp"], (e["name"], len(buf), e["uncomp"])
+        data[e["off"]:e["off"] + len(buf)] = buf
+
+    # 6. validação (mesma lógica do leitor)
+    for e in entries:
+        nm = e["name"]
+        if lookup(redirect, L, nm) != index_of[nm]:
+            raise SystemExit(f"perfect hash inválido para {nm}")
+        if not verify(e, nm):
+            raise SystemExit(f"ImageLocation.verify falharia para {nm}")
+        if full_name(e) != nm:
+            raise SystemExit(f"getFullName != nome para {nm} ({full_name(e)})")
 
     header = struct.pack("<IIIIIII", MAGIC, VERSION, 0, n, L,
                          len(locs), len(strings.buf))
@@ -189,7 +320,8 @@ def main():
         fh.write(locs)
         fh.write(strings.buf)
         fh.write(data)
-    print(f"{out}: {n} recursos, {os.path.getsize(out)/1048576:.1f} MiB "
+    print(f"{out}: {n} entradas ({len(res)} recursos + {n - len(res)} diretórios), "
+          f"{os.path.getsize(out)/1048576:.1f} MiB "
           f"(dados {len(data)/1048576:.1f} + strings {len(strings.buf)/1048576:.1f})")
 
 
