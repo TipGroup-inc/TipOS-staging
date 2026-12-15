@@ -99,6 +99,27 @@ checks e safepoints). **Isso é trabalho de kernel antes do JVM.**
   corrigido no launcher). Próximo: fornecer o jimage `/lib/modules`.
   Threads e TLS do thread principal estão de pé; o handshake de threads
   ainda não foi exercitado.
+- **Estabilidade JVM/JIT (2026-12-15):** `--verbose:class` (=
+  `-Xlog:class+load=info`) travava de forma intermitente durante o
+  `JNI_CreateJavaVM` com o `-Xcomp` padrão, mas completava com `-Xint` e
+  às vezes com `-XX:+PrintCompilation` (corrida, não método específico).
+  Causa: lost wakeup no `PlatformMonitor::wait` — o waiter soltava o
+  mutex ANTES de ler `_notify`, então um `notify()` na janela fazia ele
+  dormir esperando um evento já passado. Fix: ler a sequência antes do
+  `unlock()` (o futex compara o valor atomicamente). Validado: 418
+  classes logadas, `Hello.main() ok` e desktop no ar com `-Xcomp`.
+- **jimage e javac (2026-12-15):** `scripts/make-modules.sh` aceita lista
+  de módulos. `jdk.compiler` (javac) requer também `java.compiler`,
+  `jdk.internal.opt` e `jdk.zipfs`; o `ModuleBootstrap` resolve por
+  padrão todo módulo do sistema que exporta API (`DefaultRoots`), então
+  basta eles estarem no jimage. A VFS do kernel já tem `getdents64`,
+  tmpfs gravável e overlay da home; faltam na libc do port `opendir`
+  real (hoje retorna NULL) e `readdir` (stub), e no kernel `mkdir`/
+  `rename`. O xterm do desktop não tem Xft: só fontes PCF.
+- **Desktop (2026-12-15):** xterm em `10x20`, FvwmIconMan/FvwmPager em
+  `8x13` (antes caíam no `fixed` = 6x13). O binário do openbox estava
+  fora do initramfs (o comando do tipsh dava ENOENT); voltou a ser
+  embutido em `/bin/openbox`.
 - **M3:** pré-requisitos do kernel: sinais de verdade, futex com
   fila de espera, TLS nativo, clock nativo.
 - **M4:** linkar `libjvm.elf` num endereço baixo do userland e chamar
@@ -140,3 +161,36 @@ make -f userland-tipos/hotspot/build.mk OUT=build/hotspot-dbg \
 
 Serve pra pegar invariantes quebradas com mensagem em vez de garimpar
 código gerado.
+
+### Receita de teste (boot)
+
+O `jvm.elf` não é refeito pelo Makefile principal: rebuild manual com
+strip antes de gerar o initramfs.
+
+```sh
+make -f userland-tipos/hotspot/build.mk wave -j4
+make -f userland-tipos/hotspot/build.mk link
+strip -o userland-tipos/build/jvm.elf build/hotspot/libjvm.elf
+```
+
+Para rodar algo no boot, injeta a linha antes do `xstart` do
+`userland-tipos/etc-init` (e restaura o arquivo depois):
+
+```
+java -Xmx256m -XX:MaxMetaspaceSize=128m com/sun/tools/javac/Main /home/user/Hello.java
+@delay 100
+xstart
+```
+
+Opções do usuário vêm DEPOIS das de bring-up do launcher, então vencem
+(ex.: `-Xint` substitui o `-Xcomp` padrão; `-Xmx` sobe o heap). Depois
+`make kernel && make iso` e:
+
+```sh
+qemu-system-x86_64 -boot order=d -cdrom TipOS.iso -m 1024M -no-reboot \
+  -drive file=build/disk-test.img,format=raw,index=0 \
+  -serial file:build/test.log -display none
+```
+
+O console do tipsh só executa builtins: `java ...`, não `/bin/java ...`.
+Ciclo build+boot completo leva ~10-15 min em TCG (sem KVM).
