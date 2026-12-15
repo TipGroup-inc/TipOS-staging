@@ -113,7 +113,41 @@ extern "C" void tipos_start_c(unsigned long* sp) {
   ::printf("tipos: _start sp=%p argc=%lu\n", (void*)sp, sp[0]);
   // argv: sp[0]=argc, sp[1..]=argv. `jvm Hello` roda Hello.main.
   unsigned long argc = sp[0];
-  const char* app_class = argc > 1 ? (const char*)sp[2] : nullptr;
+  // Separa a linha de comando em opcoes da VM, classe e argumentos do
+  // main, como o launcher do JDK: `java --verbose:class -Xint Foo a b`.
+  // `--flag` vira `-flag` (o HotSpot conhece -verbose:class); `-X...`/
+  // `-XX:` passam como estao. O 1o argumento sem '-' e a classe.
+  const char* app_class = nullptr;
+  unsigned long app_arg0 = argc; // argv[] do 1o argumento do main
+  static char opt_store[12][96];
+  JavaVMOption user_opts[12];
+  int n_user = 0;
+  for (unsigned long i = 1; i < argc; i++) {
+    const char* a = (const char*)sp[1 + i];
+    if (a[0] == '-' && app_class == nullptr) {
+      const char* src = (a[1] == '-') ? a + 1 : a;
+      // -verbose:class e opcao do launcher do JDK (vira logging), nao
+      // do HotSpot. Traduz para o equivalente em -Xlog.
+      {
+        const char* v = "-verbose:class";
+        const char* x = "-Xlog:class+load=info";
+        unsigned k = 0;
+        while (v[k] && src[k] == v[k]) k++;
+        if (v[k] == 0 && src[k] == 0) src = x;
+      }
+      unsigned len = 0;
+      while (src[len]) len++;
+      if (n_user < 12 && len < sizeof(opt_store[0])) {
+        for (unsigned k = 0; k <= len; k++) opt_store[n_user][k] = src[k];
+        user_opts[n_user].optionString = opt_store[n_user];
+        user_opts[n_user].extraInfo = nullptr;
+        n_user++;
+      }
+    } else if (app_class == nullptr) {
+      app_class = a;
+      app_arg0 = i + 1;
+    }
+  }
   tls_init(sp);
   // Construtores estáticos do C++ (.init_array): o loader do kernel não
   // roda eles; sem isso os statics do HotSpot ficam zerados (crash em
@@ -124,7 +158,8 @@ extern "C" void tipos_start_c(unsigned long* sp) {
   ::printf("tipos: tls+ctores ok\n");
 
   // Launcher mínimo: cria a VM com opções de bring-up e tenta uma classe.
-  JavaVMOption opts[10];
+  // opts[] tem espaco para as de bring-up + as do usuario (max 12).
+  JavaVMOption opts[32];
   int n = 0;
   opts[n++].optionString = const_cast<char*>("-Xms8m");
   opts[n++].optionString = const_cast<char*>("-Xmx32m");
@@ -145,6 +180,11 @@ extern "C" void tipos_start_c(unsigned long* sp) {
   // PerfMemory é stub no TipOS: sem perf data o Management::init não
   // tenta criar as variáveis (management_init é o próximo bloqueio).
   opts[n++].optionString = const_cast<char*>("-XX:-UsePerfData");
+  // Depois das de bring-up: as do usuario vencem (ex.: -Xint no lugar
+  // do -Xcomp padrao).
+  for (int i = 0; i < n_user && n < (int)(sizeof(opts) / sizeof(opts[0])); i++) {
+    opts[n++] = user_opts[i];
+  }
   JavaVMInitArgs args;
   args.version = JNI_VERSION_24;
   args.nOptions = n;
@@ -176,7 +216,19 @@ extern "C" void tipos_start_c(unsigned long* sp) {
           ::printf("tipos: main(String[]) nao encontrado em %s\n", app_class);
           env->ExceptionDescribe();
         } else {
-          env->CallStaticVoidMethod(c, mid, (jobjectArray)nullptr);
+          // String[] com os argumentos depois da classe (se houver).
+          int nargs = (argc > app_arg0) ? (int)(argc - app_arg0) : 0;
+          jobjectArray jargs = nullptr;
+          if (nargs > 0) {
+            jclass sc = env->FindClass("java/lang/String");
+            jargs = env->NewObjectArray(nargs, sc, nullptr);
+            for (int i = 0; i < nargs; i++) {
+              jstring js = env->NewStringUTF((const char*)sp[1 + app_arg0 + i]);
+              env->SetObjectArrayElement(jargs, i, js);
+              env->DeleteLocalRef(js);
+            }
+          }
+          env->CallStaticVoidMethod(c, mid, jargs);
           if (env->ExceptionCheck()) env->ExceptionDescribe();
           else ::printf("tipos: %s.main() ok\n", app_class);
         }
