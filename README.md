@@ -1,5 +1,7 @@
 # TipOS v0.7.6.0
 
+![TipOS rodando o desktop X com o Xterm e uma classe Java com -verbose:class](assets/tipos-java-xterm.png)
+
 **O primeiro SO homemade a ter um port próprio do HotSpot e rodar a JVM
 na ABI nativa do sistema.** O TipOS executa classes Java de verdade
 (`java Hello`) com o HotSpot/JDK 26 portado para ring 3 sobre a ABI
