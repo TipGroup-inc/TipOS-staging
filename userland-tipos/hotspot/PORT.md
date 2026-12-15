@@ -120,6 +120,29 @@ checks e safepoints). **Isso é trabalho de kernel antes do JVM.**
   `8x13` (antes caíam no `fixed` = 6x13). O binário do openbox estava
   fora do initramfs (o comando do tipsh dava ENOENT); voltou a ser
   embutido em `/bin/openbox`.
+- **Threads de verdade (2026-12-15):** `os::create_thread` usava `fork`
+  (cada "thread" era um processo com memória copiada): monitores e
+  mutexes operavam em cópias, o `waitpid` do pai não voltava e a JVM
+  nunca terminava. Agora o kernel tem `SYS_CLONE`/`SYS_GETTID` nativos,
+  `CLONE_VM|CLONE_THREAD` compartilha o espaço e o grupo, a fila de
+  futex é chaveada por `(tgid, endereço)` e `pthread_self`/
+  `current_thread_id` usam o tid. `java Hello` roda, o shell continua
+  depois e o desktop sobe.
+- **Limpeza da instrumentação (2026-12-15):** os `::printf` de
+  bring-up (`foc`, `cjl`, `ig`, `cvmark`, `sh`, `ui`, `cc`, `jil`,
+  `lvo`, `ifr`, `jio`, `osu`, `cth`, `fc`...) saíram do HotSpot e da
+  libjava.base. Sobrou só o `vsn: FORA` (condição suspeita) e os
+  caminhos de erro; a saída do `java Hello` agora é o `sysout` com uma
+  linha em branco antes.
+- **Vazamento entre execuções (aberto):** cada `java` deixa ~136 MB
+  presos na arena anônima (`mem` mostra `vivos` = `bump` crescendo 136
+  MB por rodada; na 3ª a JVM morre por falta de memória). Causa
+  identificada: `kill_thread_group` remove as threads do grupo sem
+  soltar os refs (+1 por clone) dos blocos da arena. A correção
+  ingênua (`mem_release_all` no kill) zerou a arena mas disparou o
+  guarda `FRAME-CORRUPT-ALL` do scheduler (halt no Xfbdev) e foi
+  revertida; precisa liberar no reap ou ordenar a saída do grupo
+  (último dono libera).
 - **M3:** pré-requisitos do kernel: sinais de verdade, futex com
   fila de espera, TLS nativo, clock nativo.
 - **M4:** linkar `libjvm.elf` num endereço baixo do userland e chamar
