@@ -462,7 +462,7 @@ asm(".globl _ZN2os22map_stack_shadow_pagesEPh\n"
 // ---------------------------------------------------------------------------
 extern "C" int fegetround(void) { return 0; } // FE_TONEAREST
 void srand(unsigned) {}
-extern "C" unsigned long pthread_self(void) { return (unsigned long)tipos_abi::getpid(); }
+extern "C" unsigned long pthread_self(void) { return (unsigned long)tipos_abi::gettid(); }
 extern "C" int pthread_kill(unsigned long, int) { return 0; }
 
 extern "C" int socket(int, int, int) { return -1; }

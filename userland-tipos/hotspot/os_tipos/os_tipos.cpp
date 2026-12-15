@@ -65,7 +65,7 @@ void os::init_system_properties_values() {
 
 int os::active_processor_count() { return 1; }
 
-intx os::current_thread_id() { return static_cast<intx>(tipos_abi::getpid()); }
+intx os::current_thread_id() { return static_cast<intx>(tipos_abi::gettid()); }
 
 uint os::processor_id() { return 0; }
 
@@ -336,16 +336,23 @@ bool os::create_thread(Thread* thread, ThreadType thr_type, size_t req_stack_siz
   osthread->set_state(ALLOCATED);
   thread->set_osthread(osthread);
 
-  ::printf("cth: fork...\n");
-  long pid = tipos_abi::fork();
+  // Thread de verdade (2026-12-15): antes era fork e cada "thread" virava
+  // um processo com memoria COPIADA e tgid proprio - o JVM nunca terminava
+  // (threads parkeadas), o waitpid do pai nao voltava e monitores/mutexes
+  // operavam em copias. CLONE_VM|CLONE_THREAD compartilha o espaco e o grupo.
+  ::printf("cth: clone...\n");
+  long pid = tipos_abi::clone_thread(0x100 /*VM*/ | 0x200 /*FS*/ | 0x400 /*FILES*/
+                                         | 0x800 /*SIGHAND*/ | 0x10000 /*THREAD*/
+                                         | 0x40000 /*SYSVSEM*/,
+                                     nullptr, nullptr, nullptr, nullptr);
   if (pid == 0) {
-    // Filho = nova thread. Bloco TLS próprio ANTES de qualquer %fs.
-    ::printf("cth: child start\n");
+    // Filho = nova thread. Bloco TLS próprio ANTES de qualquer %fs
+    // (com CLONE_VM o %fs inicial é o do PAI: nada de printf antes).
     void* tp = tipos_tls_new();
-    ::printf("cth: child tls=%p\n", tp);
     if (tp != nullptr) {
       tipos_abi::set_tls(tp);
     }
+    ::printf("cth: child start tls=%p\n", tp);
     tipos_thread_native_entry(thread);
     tipos_abi::exit(0);
   }

@@ -38,6 +38,11 @@ enum : long {
   SYS_CLOCKGETTIME = 36,
   SYS_NANOSLEEP = 37,
   SYS_STAT = 38,
+  SYS_FSTAT = 39,
+  /// clone(flags, stack, ptid, tls, ctid): thread real com CLONE_VM.
+  SYS_CLONE = 40,
+  /// gettid(): pid da thread (getpid devolve o tgid do grupo).
+  SYS_GETTID = 41,
 };
 
 static inline long syscall3(long n, long a, long b, long c) {
@@ -94,6 +99,14 @@ static inline long munmap(void* addr, size_t len) {
 }
 static inline long brk(void* addr) { return syscall3(SYS_BRK, (long)addr, 0, 0); }
 static inline long getpid() { return syscall3(SYS_GETPID, 0, 0, 0); }
+static inline long gettid() { return syscall3(SYS_GETTID, 0, 0, 0); }
+/// Cria thread de verdade (memoria compartilhada). nullptr no stack =
+/// stack nova da arena do kernel.
+static inline long clone_thread(unsigned long flags, void* stack, int* ptid,
+                                void* tls, int* ctid) {
+  return syscall6(SYS_CLONE, (long)flags, (long)stack, (long)ptid,
+                  (long)tls, (long)ctid, 0);
+}
 static inline long fork() { return syscall3(SYS_FORK, 0, 0, 0); }
 static inline long waitpid(long pid, int* status) {
   return syscall3(SYS_WAITPID, pid, (long)status, 0);
@@ -108,6 +121,9 @@ static inline long set_tls(void* base) {
 }
 static inline long stat(const char* path, void* buf) {
   return syscall3(SYS_STAT, (long)path, (long)buf, 0);
+}
+static inline long fstat(int fd, void* buf) {
+  return syscall3(SYS_FSTAT, (long)fd, (long)buf, 0);
 }
 static inline uint64_t clock_ns() {
   long ts[2] = {0, 0};
