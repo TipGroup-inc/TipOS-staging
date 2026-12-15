@@ -99,7 +99,7 @@ checks e safepoints). **Isso é trabalho de kernel antes do JVM.**
   corrigido no launcher). Próximo: fornecer o jimage `/lib/modules`.
   Threads e TLS do thread principal estão de pé; o handshake de threads
   ainda não foi exercitado.
-- **Estabilidade JVM/JIT (2026-12-15):** `--verbose:class` (=
+- **Estabilidade JVM/JIT (2026-12-15):** `-verbose:class` (=
   `-Xlog:class+load=info`) travava de forma intermitente durante o
   `JNI_CreateJavaVM` com o `-Xcomp` padrão, mas completava com `-Xint` e
   às vezes com `-XX:+PrintCompilation` (corrida, não método específico).
