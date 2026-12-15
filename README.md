@@ -1,5 +1,12 @@
 # TipOS v0.7.6.0
 
+**O primeiro SO homemade a ter um port próprio do HotSpot e rodar a JVM
+na ABI nativa do sistema.** O TipOS executa classes Java de verdade
+(`java Hello`) com o HotSpot/JDK 26 portado para ring 3 sobre a ABI
+nativa do kernel - sem Linux embaixo e sem usar a camada de
+compatibilidade Linux para a JVM. A JVM roda estável; o que ainda limita
+o `javac` é o próprio SO. Detalhes em `userland-tipos/hotspot/PORT.md`.
+
 Sistema operacional x86-64 com kernel **OvsbK em Rust** (`no_std`). O
 antigo **OvsbMk** (C + ASM + Zig) foi removido do repo em 2026-12-12 ~
 o histórico dele fica no git e em `docs/processos/KERNEL.md`. Roda
