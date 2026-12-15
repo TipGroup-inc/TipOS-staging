@@ -266,11 +266,15 @@ int PlatformMonitor::wait(uint64_t millis) {
   // millis == 0 = espera sem limite (convencao do HotSpot).
   unsigned long ts[2] = {static_cast<unsigned long>(millis / 1000),
                          static_cast<unsigned long>(millis % 1000) * 1000000UL};
+  // Lê a sequência ANTES de soltar o mutex: o valor lido é o que o
+  // futex compara atomicamente ao dormir. Ler depois do unlock abre a
+  // janela em que um notify() já incrementou _notify e o waiter dorme
+  // esperando um evento que passou (lost wakeup, travava o init da VM).
+  int ret = 0;
+  int seq = AtomicAccess::load(&_notify);
   // O mutex é solto durante a espera (semântica de pthread_cond_wait):
   // sem isso o thread que deveria notificar nunca entra no monitor.
   unlock();
-  int ret = 0;
-  int seq = AtomicAccess::load(&_notify);
   long r = tipos_futex_wait((void*)&_notify, (unsigned int)seq,
                            millis == 0 ? nullptr : ts);
   if (r == -110) ret = -1; // ETIMEDOUT (o resto = acordou/spurious)
