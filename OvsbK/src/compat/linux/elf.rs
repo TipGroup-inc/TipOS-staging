@@ -88,8 +88,11 @@ fn vaddr_ok(va: u64) -> bool {
     // (base do kernel em linker.ld = 0x16000000; 0x20000000 é o st).
     va >= 0x0040_0000
         && va < 0x4000_0000
-        && !(0x0400_0000..0x1600_0000).contains(&va)
-        && !(0x1600_0000..0x2000_0000).contains(&va)
+        // stacks de usuario + arena anonima (agora ate 0x20000000)
+        && !(0x0400_0000..0x2000_0000).contains(&va)
+        // kernel + heap + stacks de kernel (base 0x20000000 no
+        // linker.ld) ate o jvm fixo em 0x25fff000
+        && !(0x2000_0000..0x25ff_f000).contains(&va)
 }
 
 /// Carrega os segmentos PT_LOAD de `bytes` na memoria. Retorna

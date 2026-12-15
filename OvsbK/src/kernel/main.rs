@@ -325,13 +325,18 @@ pub extern "C" fn kmain(_magic: u32, mb_info: u32) -> ! {
             // do X (~8,6 MB) e 0x02000000 (antes do hello em 0x02100000).
             paging::set_ram_limit(ram_mib * 1024 * 1024);
             frames::add_region(he, process::kstack_base());
-            // Cap em 0x20000000 (primeiro ELF fixo do userland, o st):
+            // Cap em 0x25fff000 (primeiro ELF fixo do userland, o jvm):
             // frames nunca podem cair embaixo de um vaddr fixo.
             frames::add_region(
                 process::kstack_base() + process::KERNEL_STACK_ARENA_USED,
-                core::cmp::min(paging::ram_limit(), 0x2000_0000),
+                core::cmp::min(paging::ram_limit(), 0x25ff_f000),
             );
             frames::add_region(0x00A0_0000, 0x0200_0000);
+            // Folga alta entre o jvm/nano e o xfocus (0x31400000): o
+            // kernel em 0x20000000 encolheu a faixa logo acima dele, e
+            // o desktop precisa de frames para os ELFs mapeados
+            // dinamicamente (FvwmPager termina em ~0x354908e0).
+            frames::add_region(0x2800_0000, 0x3140_0000);
             serial_write_str("Fase 4 ~ RAM: ");
             serial_write_num(ram_mib);
             serial_write_str(" MiB");

@@ -24,7 +24,10 @@
 use spin::Mutex;
 
 pub const ARENA_BASE: usize = 0x0600_0000;
-pub const ARENA_SIZE: usize = 256 * 1024 * 1024;
+// 416 MB (2026-12-15): o kernel subiu para 0x20000000 (linker.ld) e o
+// javac (heap + metaspace + code cache) nao cabia nos 256 MB antigos.
+// A arena vai de 0x06000000 ate a base do kernel em 0x20000000.
+pub const ARENA_SIZE: usize = 0x1A00_0000;
 // 256 entradas (era 64): o scan de fontes do fontconfig/pango faz
 // dezenas de mmaps simultaneos; com 64 a tabela lotava cedo e todo
 // alloc posterior virava bump sem registro (vazamento de 1 entrada
@@ -204,6 +207,15 @@ pub fn free_bits(bits: &[u64]) -> usize {
             n += 1;
         }
     }
+    // Sem nenhum bloco vivo o bump pode voltar ao inicio: sem isso o
+    // churn de cada processo (JVM, X, fvwm) so avanca e a arena de
+    // 256 MB esgota mesmo com poucos MB vivos (medido 2026-12-15:
+    // bump em 0xF023000 com used=16 MB, e o heap de 128 MB do javac
+    // nao reservou). Bloco alocado sem entrada na tabela so existe se
+    // a tabela encheu, e nesse caso ha entradas usadas.
+    if !inner.blocks.iter().any(|b| b.used) {
+        inner.bump = ARENA_BASE;
+    }
     n
 }
 
@@ -236,6 +248,10 @@ pub fn free(addr: usize) -> bool {
             b.refs = b.refs.saturating_sub(1);
             if b.refs == 0 {
                 b.used = false;
+            }
+            // Mesma ideia do free_bits: sem bloco vivo, volta o bump.
+            if !inner.blocks.iter().any(|b| b.used) {
+                inner.bump = ARENA_BASE;
             }
             return true;
         }
