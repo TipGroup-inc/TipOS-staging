@@ -30,6 +30,23 @@ pub static FILES: &[InitFile] = &[
         data: include_bytes!(env!("TIPOS_SHELL_DATA")),
     },
     InitFile {
+        // Toca Desktop: ambiente grafico nativo do TipOS (WM + painel +
+        // menu + notificacoes), ET_EXEC em 0x28000000. Sobe com
+        // `tocastart` no tipsh. Fonte: toca-desktop (`make tipos`).
+        path: "/bin/toca",
+        data: include_bytes!(env!("TIPOS_TOCA")),
+    },
+    InitFile {
+        // `toca-notifica "Titulo" "Texto"` (ET_EXEC 0x2A000000).
+        path: "/bin/toca-notifica",
+        data: include_bytes!(env!("TIPOS_TOCA_NOTIFICA")),
+    },
+    InitFile {
+        // Sonda do Toca (ET_EXEC 0x2B000000): imprime "SONDA ..." no serial.
+        path: "/bin/toca-sonda",
+        data: include_bytes!(env!("TIPOS_TOCA_SONDA")),
+    },
+    InitFile {
         path: "/bin/hello",
         data: include_bytes!(concat!(env!("OVSB_OS_ROOT"), "/userland/build/hello.elf")),
     },
@@ -125,6 +142,13 @@ pub static FILES: &[InitFile] = &[
         // xterm real (Thomas Dickey), estatico musl + X toolkit.
         path: "/bin/xterm",
         data: include_bytes!(env!("TIPOS_XTERM")),
+    },
+    InitFile {
+        // nano 9.3 (GNU), musl estatico + ncurses do sysroot, base
+        // 0x22000000 (livre: st foi removido, jvm fica em 0x26000000).
+        // Editor amigavel; /bin/vi continua sendo o applet do busybox.
+        path: "/bin/nano",
+        data: include_bytes!(env!("TIPOS_NANO")),
     },
     InitFile {
         // Diagnostico do "st sem shell": /bin/sh -i num pty, dump no serial.

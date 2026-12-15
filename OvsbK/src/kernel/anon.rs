@@ -46,6 +46,9 @@ struct Block {
     addr: usize,
     size: usize,
     used: bool,
+    /// Tamanho pedido no último alloc (o bloco reusado pode ser maior):
+    /// é com ele que o munmap decide se cobriu tudo.
+    req: usize,
     /// Quantos donos usam o bloco. O brk e herdado no fork: pai e filho
     /// apontam pro MESMO bloco, e so libera quando o ultimo sair.
     refs: u16,
@@ -62,6 +65,7 @@ static INNER: Mutex<Inner> = Mutex::new(Inner {
         addr: 0,
         size: 0,
         used: false,
+        req: 0,
         refs: 0,
     }; MAX_BLOCKS],
 });
@@ -125,6 +129,7 @@ fn alloc_inner(size: usize, zero: bool) -> usize {
         if !b.used && b.size >= size && b.addr != 0 {
             b.used = true;
             b.refs = 1;
+            b.req = size;
             // O Linux garante mmap anonimo ZERADO; sem isso, structs
             // alocadas via mmap/brk chegam com lixo e o X (e o musl)
             // batem em asserts que compilam para `hlt` (bug 2026-12-04:
@@ -159,6 +164,7 @@ fn alloc_inner(size: usize, zero: bool) -> usize {
         if b.addr == 0 && !b.used {
             b.addr = addr;
             b.size = size;
+            b.req = size;
             b.used = true;
             b.refs = 1;
             return addr;
@@ -257,6 +263,47 @@ pub fn free(addr: usize) -> bool {
         }
     }
     false
+}
+
+/// munmap(addr, len): só libera se a faixa cobre o bloco INTEIRO.
+/// Um munmap parcial que começa no início do bloco (alocadores que
+/// mapeiam a mais e devolvem pedaços para alinhar — o malloc do Zig faz
+/// isso) liberava o bloco todo: a parte ainda em uso voltava para a arena
+/// e era entregue a outra alocação (memória sobreposta, GPF no Toca
+/// Desktop, 2026-12-12). Parcial agora é ignorado (vaza até o exit, que
+/// devolve tudo pelo bitset). Retorna true se liberou.
+pub fn free_range(addr: usize, len: usize) -> bool {
+    if addr == 0 {
+        return false;
+    }
+    let len = align_up(len, PAGE);
+    let mut inner = INNER.lock();
+    for b in inner.blocks.iter_mut() {
+        if b.used && b.addr == addr {
+            if len < b.req {
+                return false;
+            }
+            b.refs = b.refs.saturating_sub(1);
+            if b.refs == 0 {
+                b.used = false;
+            }
+            return true;
+        }
+    }
+    false
+}
+
+/// true se `len` cobre o bloco usado que começa em `addr` (ou se não há
+/// bloco usado ali).
+pub fn block_covered(addr: usize, len: usize) -> bool {
+    let len = align_up(len, PAGE);
+    let inner = INNER.lock();
+    for b in inner.blocks.iter() {
+        if b.used && b.addr == addr {
+            return len >= b.req;
+        }
+    }
+    true
 }
 
 /// Estatísticas da arena: (bump usado, bytes em blocos usados,

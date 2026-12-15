@@ -58,6 +58,7 @@ pub const SYS_CLOCKGETTIME: usize = 36;
 pub const SYS_NANOSLEEP: usize = 37;
 /// stat(path, buf): stat mínimo (struct stat do Linux x86-64, 144 B).
 pub const SYS_STAT: usize = 38;
+pub const SYS_FSTAT: usize = 39;
 
 pub const SYS_EXIT: usize = 1;
 pub const SYS_WRITE: usize = 2;
@@ -1142,12 +1143,18 @@ pub(crate) fn do_mmap(
 }
 
 /// munmap(addr, len): libera um bloco da arena anonima (fb/memfd: no-op).
-pub(crate) fn do_munmap(addr: usize, _len: usize) -> usize {
+pub(crate) fn do_munmap(addr: usize, len: usize) -> usize {
+    // Só solta o bloco se o munmap cobre ele inteiro (ver
+    // anon::free_range). Bloco cuja faixa começa em `addr` mas é maior
+    // que `len`: munmap parcial, ignorado.
+    if crate::anon::index_of(addr).is_some() && !crate::anon::block_covered(addr, len) {
+        return 0;
+    }
     // Solta o bit do PCB ANTES do free: o bloco pode ser reusado por outro
     // processo logo depois, e o exit não pode soltar de novo (ver
     // process::mem_untrack).
     unsafe { process::mem_untrack(process::current_pcb_pub(), addr) };
-    let _ = crate::anon::free(addr);
+    let _ = crate::anon::free_range(addr, len);
     0 // fb, memfd e arquivos: sem liberacao (documentado)
 }
 
@@ -1622,12 +1629,18 @@ pub(crate) fn do_waitpid(pid: usize, status_addr: usize, options: usize) -> usiz
             return errno(-10); // ECHILD
         }
         unsafe {
+            // Debug do port: se o waitpid ficar girando muito, mostra
+            // quem ainda esta na lista (uma vez so).
+            static mut GIROS: u64 = 0;
+            GIROS += 1;
+            if GIROS == 20_000_000 {
+                process::dump_processes();
+            }
             process::scheduler();
         }
     }
 }
 
-/// fork(): clona o processo user atual (ver process::fork_current).
 pub(crate) fn do_fork(frame: *mut Frame) -> usize {
     let ctx = ret_ctx(frame);
     let f = unsafe { &*frame };
@@ -1941,6 +1954,15 @@ pub(crate) fn do_exit(code: usize) -> usize {
             // respeitando o refcount herdado no fork. Antes ninguém
             // liberava e cada processo morto deixava memória presa.
             process::mem_release_all(pcb);
+            // Stack de usuario: devolve JA no exit. O reap nunca chega
+            // para orfaos (o desktop deixa varios) e a arena de 32 slots
+            // esgotava com as threads da JVM ("arena de stacks de
+            // usuario cheia", 2026-12-15). Zera o campo para o reap de
+            // um zumbi nao liberar o slot que outro processo reusou.
+            // A stack de KERNEL nao e liberada aqui: ainda estamos
+            // rodando nela.
+            process::free_user_stack((*pcb).user_stack_base);
+            (*pcb).user_stack_base = 0;
             (*pcb).brk_base = 0;
             (*pcb).brk_end = 0;
             (*pcb).exit_code = code;
@@ -1992,6 +2014,17 @@ pub(crate) fn tick_hook() {
     }
 }
 
+/// exit_group(code): sai do processo inteiro. O exit normal (SYS_EXIT)
+/// termina só a thread chamadora; aqui as outras threads do grupo são
+/// eliminadas antes (como no Linux, onde só o líder vira zombie). O
+/// `_exit`/`exit` da musl usa este número (231).
+pub(crate) fn do_exit_group(code: usize) -> usize {
+    let tgid = process::current_tgid();
+    let pid = process::current_pid();
+    unsafe { process::kill_thread_group(tgid, pid) };
+    do_exit(code)
+}
+
 /// Chamado por syscall_entry.asm quando frame.vector == 0x80.
 /// Escreve o valor de retorno de volta em frame.rax.
 #[no_mangle]
@@ -2040,7 +2073,33 @@ pub extern "C" fn syscall_dispatch(frame: *mut Frame) {
         SYS_CLOCKGETTIME => do_clockgettime(f.rdi, f.rsi),
         SYS_NANOSLEEP => do_nanosleep(f.rdi),
         SYS_STAT => do_stat(f.rdi, f.rsi),
-        _ => errno(-38), // -ENOSYS
+        // fstat por fd (struct stat do Linux, mesmo layout do musl): o
+        // VFS de compat ja sabe statar um descritor (stat_fd).
+        SYS_FSTAT => crate::compat::linux::syscalls::stat_fd(f.rdi, f.rsi) as usize,
+        // Numeros do ABI Linux que a musl emite mesmo em binario nativo
+        // (o shim do TipOS nao cobre tudo): o fstatat0 do JDK usa
+        // statx(332) ou newfstatat(262) e, sem eles, Files.isRegularFile
+        // dava sempre false (javac: "not a file", 2026-12-15). So a
+        // resolucao de caminho da VFS e usada; dirfd e ignorado.
+        262 => crate::compat::linux::syscalls::do_newfstatat(f.rsi, f.rdx, f.r10) as usize,
+        332 => crate::compat::linux::syscalls::do_statx(f.rdi, f.rsi, f.rdx, f.r8) as usize,
+        // exit_group da musl (o exit() chama 231): o SYS_EXIT nativo só
+        // encerra a thread chamadora.
+        231 => do_exit_group(f.rdi),
+        n => {
+            // Debug de port: mostra (limitado) o que um binario nativo
+            // pediu e o kernel nao tem. Sem isso, ENOSYS era silencioso.
+            static mut DESCONHECIDAS: u32 = 0;
+            unsafe {
+                if DESCONHECIDAS < 16 {
+                    DESCONHECIDAS += 1;
+                    serial_write_str("syscall nativa desconhecida: ");
+                    serial_write_num(n);
+                    serial_write_str("\n");
+                }
+            }
+            errno(-38) // -ENOSYS
+        }
     };
     f.rax = result;
 }

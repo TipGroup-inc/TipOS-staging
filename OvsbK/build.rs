@@ -189,6 +189,15 @@ fn main() {
     );
     // xterm real (build em /tmp, binario em userland-tipos/build)
     let xterm = pick_file(&[&tipos_root.join("build/xterm.elf")], &out_dir, "build/xterm.elf");
+    // nano 9.3 (musl estatico + ncurses do sysroot, base 0x27000000)
+    let nano = pick_file(&[&tipos_root.join("build/nano.elf")], &out_dir, "build/nano.elf");
+    // Toca Desktop (repo toca-desktop, `make tipos`): toca 0x28000000,
+    // toca-notifica 0x2A000000, toca-sonda 0x2B000000.
+    let toca = pick_file(&[&tipos_root.join("build/toca.elf")], &out_dir, "build/toca.elf");
+    let toca_notifica =
+        pick_file(&[&tipos_root.join("build/toca-notifica.elf")], &out_dir, "build/toca-notifica.elf");
+    let toca_sonda =
+        pick_file(&[&tipos_root.join("build/toca-sonda.elf")], &out_dir, "build/toca-sonda.elf");
     // wallpaper do X (logo do TipOS composto)
     let wallpaper = pick_file(
         &[&Path::new(&manifest_dir).join("../assets/tipos-wallpaper.png")],
@@ -208,11 +217,15 @@ fn main() {
     println!("cargo:rustc-env=TIPOS_HELLO={}", hello_src.display());
     println!("cargo:rustc-env=TIPOS_WALLPAPER={}", wallpaper.display());
     println!("cargo:rustc-env=TIPOS_XTERM={}", xterm.display());
+    println!("cargo:rustc-env=TIPOS_NANO={}", nano.display());
+    println!("cargo:rustc-env=TIPOS_TOCA={}", toca.display());
+    println!("cargo:rustc-env=TIPOS_TOCA_NOTIFICA={}", toca_notifica.display());
+    println!("cargo:rustc-env=TIPOS_TOCA_SONDA={}", toca_sonda.display());
     println!("cargo:rustc-env=TIPOS_XLOCALE_ALIAS={}", xlocale_alias.display());
     println!("cargo:rustc-env=TIPOS_XLOCALE_DIR={}", xlocale_dirfile.display());
     println!("cargo:rustc-env=TIPOS_XLC_LOCALE={}", xlc_locale.display());
     println!("cargo:rerun-if-env-changed=TIPOS_USERLAND");
-    for p in [&shell_data, &fvwm_config, &init_script, &sigtest, &futextest, &jvm, &ptyshell, &modules, &hello_src, &wallpaper, &xlocale_alias, &xlocale_dirfile, &xlc_locale, &xterm] {
+    for p in [&shell_data, &fvwm_config, &init_script, &sigtest, &futextest, &jvm, &ptyshell, &modules, &hello_src, &wallpaper, &xlocale_alias, &xlocale_dirfile, &xlc_locale, &xterm, &nano, &toca, &toca_notifica, &toca_sonda] {
         println!("cargo:rerun-if-changed={}", p.display());
     }
 }

@@ -153,6 +153,13 @@ pub const STACK_SIZE: usize = 4096;
 /// PCB: descritor de processo.
 pub struct PCB {
     pub pid: usize,
+    /// Estado FPU/SSE do processo (FXSAVE, 512 bytes alinhados em 16;
+    /// 528 p/ caber o alinhamento em runtime). Sem isto, um processo
+    /// que usava XMM (o memcpy do musl usa) tinha os registradores
+    /// sobrescritos por outro na troca de contexto — GPF em movups
+    /// com ponteiro corrompido (Toca Desktop, 2026-12-12).
+    pub fpu: [u8; 528],
+    pub fpu_ok: bool,
     pub ppid: usize,
     /// Thread-group id (getpid): = pid p/ processo normal; p/ thread
     /// (clone CLONE_THREAD) = pid do lider do grupo. O ORRA tem um so
@@ -1342,6 +1349,39 @@ pub unsafe fn has_child(parent_pid: usize) -> bool {
     false
 }
 
+/// Encerra as outras threads do grupo (semântica do exit_group).
+/// Em Linux só o líder vira zombie: as threads somem na hora. Sem isso
+/// elas ficavam parkeadas em futex para sempre e o waitpid do pai
+/// nunca voltava (o shell travava depois do `java`, 2026-12-15).
+pub unsafe fn kill_thread_group(tgid: usize, keep_pid: usize) {
+    let mut p = PROCESS_LIST;
+    while !p.is_null() {
+        let next = (*p).next; // remove_process desliga p da lista
+        if (*p).tgid == tgid && (*p).pid != keep_pid {
+            remove_process(p);
+        }
+        p = next;
+    }
+}
+
+/// Debug do port: despeja a lista de processos no serial. Chamado pelo
+/// do_waitpid quando ele parece preso (o shell gira esperando um filho
+/// que nunca muda de estado).
+pub unsafe fn dump_processes() {
+    crate::serial_write_str("== processos:\n");
+    let mut p = PROCESS_LIST;
+    while !p.is_null() {
+        crate::serial_write_str("  pid=");
+        crate::serial_write_num((*p).pid);
+        crate::serial_write_str(" ppid=");
+        crate::serial_write_num((*p).ppid);
+        crate::serial_write_str(" state=");
+        crate::serial_write_num((*p).state as usize);
+        crate::serial_write_str("\n");
+        p = (*p).next;
+    }
+}
+
 /// Escalonador round-robin cooperativo.
 ///
 /// Seleciona o proximo processo RUNNING diferente do atual e faz a troca
@@ -1374,6 +1414,35 @@ unsafe fn save_linux_frame(pcb: *mut PCB) {
     (*pcb).linux_user_rsp = crate::syscall::linux_user_rsp();
 }
 
+/// Endereço alinhado em 16 da área FXSAVE do PCB.
+unsafe fn fpu_area(pcb: *mut PCB) -> *mut u8 {
+    let base = core::ptr::addr_of_mut!((*pcb).fpu) as usize;
+    ((base + 15) & !15) as *mut u8
+}
+
+/// Salva FPU/SSE (x87 + XMM0-15 + MXCSR) do processo que sai da CPU.
+unsafe fn fpu_save(pcb: *mut PCB) {
+    if pcb.is_null() {
+        return;
+    }
+    core::arch::asm!("fxsave64 [{0}]", in(reg) fpu_area(pcb), options(nostack, preserves_flags));
+    (*pcb).fpu_ok = true;
+}
+
+/// Restaura FPU/SSE do processo que entra. Processo novo (nunca salvo)
+/// recebe o estado padrão: FCW 0x037F e MXCSR 0x1F80 (exceções mascaradas).
+unsafe fn fpu_restore(pcb: *mut PCB) {
+    if pcb.is_null() {
+        return;
+    }
+    if (*pcb).fpu_ok {
+        core::arch::asm!("fxrstor64 [{0}]", in(reg) fpu_area(pcb), options(nostack, preserves_flags));
+    } else {
+        let mxcsr: u32 = 0x1F80;
+        core::arch::asm!("fninit", "ldmxcsr [{0}]", in(reg) &mxcsr, options(nostack));
+    }
+}
+
 /// Restaura o frame da syscall Linux (estaticos globais) a partir do
 /// PCB do processo dado. O escalonador chama isto ao trocar PARA um
 /// processo, antes do context switch, para que ele retome a syscall
@@ -1397,7 +1466,12 @@ unsafe fn restore_linux_frame(pcb: *mut PCB) {
 /// envelhece de volta pro 0. Pensado pro alvo de 10 MHz: escolha em
 /// uma passada O(n) só, sem ordenar fila.
 pub const SCHED_LEVELS: u8 = 3;
-const SCHED_AGING_MS: u64 = 1000;
+/// Envelhecimento: quem não roda há este tempo volta ao nível 0.
+/// 20 ms (era 1000, 2026-12-12): o X, rebaixado por processar imagens
+/// grandes, ficava até 1 s parado atrás dos processos que só esperam
+/// E/S (eles "rodam pouco" e sobem ao nível 0). Com 1 s, o socket do
+/// Toca Desktop rendia ~130 KB/s e o papel de parede levava 24 s.
+const SCHED_AGING_MS: u64 = 20;
 
 fn sched_slice_ms(prio: u8) -> u64 {
     10 << core::cmp::min(prio, SCHED_LEVELS - 1) as u32
@@ -1584,6 +1658,7 @@ pub unsafe fn scheduler() {
     if next.is_null() {
         return; // só o atual está Running; permanece em idle
     }
+    // aplica o envelhecimento (sem a penalidade de E/S, que é só da escolha)
     (*next).prio = next_prio; // aplica o envelhecimento
     (*next).last_run_ms = now;
 
@@ -1597,6 +1672,8 @@ pub unsafe fn scheduler() {
     unsafe {
         save_linux_frame(cur_pcb);
         restore_linux_frame(next);
+        fpu_save(cur_pcb);
+        fpu_restore(next);
     }
 
     // Verificacao GLOBAL dos snapshots (2026-12-04): a cada troca, confere

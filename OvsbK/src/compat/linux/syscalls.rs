@@ -830,6 +830,18 @@ fn write_stat_rdev(buf: usize, size: usize, mode: u32, ino: u64, rdev: u64) -> u
 }
 
 /// stat de um caminho (follow = segue link final).
+/// newfstatat(dirfd, path, statbuf, flags): o dirfd é ignorado (o kernel
+/// só resolve caminho absoluto ou relativo ao cwd). Compartilhado pelo
+/// dispatch Linux e pelo nativo (a musl emite o número Linux mesmo em
+/// binário nativo).
+pub(crate) fn do_newfstatat(path_addr: usize, statbuf: usize, flags: usize) -> u64 {
+    let path = match syscall::user_path_str(path_addr) {
+        Some(p) => p,
+        None => return errno(-14),
+    };
+    stat_path(path, statbuf, flags & AT_SYMLINK_NOFOLLOW == 0)
+}
+
 fn stat_path(path: &str, buf: usize, follow: bool) -> u64 {
     // /tmp/ (tmpfs): o X faz stat no lock file e em /tmp.
     if path == "/tmp" {
@@ -916,7 +928,7 @@ fn stat_path(path: &str, buf: usize, follow: bool) -> u64 {
 }
 
 /// stat de um fd (fstat).
-fn stat_fd(fd: usize, buf: usize) -> u64 {
+pub(crate) fn stat_fd(fd: usize, buf: usize) -> u64 {
     if fd <= 2 {
         return write_stat(buf, 0, 0o020666, false, 500 + fd as u64);
     }
@@ -2404,7 +2416,7 @@ fn do_chmod_path(path: &str, mode: u32) -> u64 {
     0
 }
 
-fn do_statx(dirfd: usize, path_addr: usize, flags: usize, buf: usize) -> u64 {
+pub(crate) fn do_statx(dirfd: usize, path_addr: usize, flags: usize, buf: usize) -> u64 {
     let _ = dirfd;
     let _ = flags;
     let path = match syscall::user_path_str(path_addr) {
@@ -3393,7 +3405,7 @@ pub fn linux_syscall_dispatch(
             }
             0
         }
-        169 => 0, // reboot (ignorado — sem permissao)
+        169 => linux_reboot(a1, a2, a3), // reboot(2): desligar/reiniciar (Toca Desktop)
         186 => process::current_pid() as u64, // gettid (= pid, single-thread)
         187 => 0, // readahead
         188 => 0, // setxattr (ignorado)
@@ -3473,7 +3485,7 @@ pub fn linux_syscall_dispatch(
                 _ => errno(-22),
             }
         }
-        231 => syscall::do_exit(a1) as u64, // exit_group
+        231 => syscall::do_exit_group(a1) as u64, // exit_group
         213 => crate::epoll::epoll_create() as u64, // epoll_create
         232 => crate::epoll::epoll_wait(a1 as usize, a2 as usize, a3 as usize, a4 as usize) as u64, // epoll_wait
         233 => crate::epoll::epoll_ctl(a1 as usize, a2 as usize, a3 as usize, a4 as usize) as u64, // epoll_ctl
@@ -3497,11 +3509,7 @@ pub fn linux_syscall_dispatch(
         257 => do_openat(a1, a2, a3),
         262 => {
             // newfstatat(dirfd, path, statbuf, flags).
-            let path = match syscall::user_path_str(a2) {
-                Some(p) => p,
-                None => return errno(-14),
-            };
-            stat_path(path, a3, a4 & AT_SYMLINK_NOFOLLOW == 0)
+            do_newfstatat(a2, a3, a4)
         }
         89 => {
             // readlink(path, buf, bufsize) — o musl usa o 89 para
@@ -3891,6 +3899,48 @@ pub fn linux_syscall_dispatch(
             // Syscalls sem implementacao: sem choro, so ENOSYS.
             // O musl tolera ENOSYS para a maioria delas.
             errno(-38)
+        }
+    }
+}
+
+
+/// reboot(2) com os números mágicos do Linux (2026-12-12, Toca Desktop).
+/// POWER_OFF: ACPI soft-off nas portas do QEMU (0x604), Bochs/QEMU antigo
+/// (0xB004) e VirtualBox (0x4004). RESTART: pulso de reset pelo
+/// controlador de teclado (0x64 <- 0xFE); se não reiniciar, triple fault.
+/// O TipOS é monousuário: não há CAP_SYS_BOOT para conferir.
+fn linux_reboot(magic1: usize, magic2: usize, cmd: usize) -> u64 {
+    const MAGIC1: usize = 0xfee1dead;
+    const MAGIC2: [usize; 4] = [672274793, 85072278, 369367448, 537993216];
+    const CMD_RESTART: usize = 0x01234567;
+    const CMD_POWER_OFF: usize = 0x4321FEDC;
+    const CMD_HALT: usize = 0xCDEF0123;
+    if (magic1 & 0xffff_ffff) != MAGIC1 || !MAGIC2.contains(&(magic2 & 0xffff_ffff)) {
+        return errno(-22);
+    }
+    let cmd = cmd & 0xffff_ffff;
+    unsafe {
+        match cmd {
+            CMD_POWER_OFF | CMD_HALT => {
+                crate::serial_write_str("reboot(2): desligando, tchau~ <3\n");
+                core::arch::asm!("out dx, ax", in("dx") 0x604u16, in("ax") 0x2000u16, options(nomem, nostack));
+                core::arch::asm!("out dx, ax", in("dx") 0xB004u16, in("ax") 0x2000u16, options(nomem, nostack));
+                core::arch::asm!("out dx, ax", in("dx") 0x4004u16, in("ax") 0x3400u16, options(nomem, nostack));
+                loop {
+                    core::arch::asm!("cli", "hlt", options(nomem, nostack));
+                }
+            }
+            CMD_RESTART => {
+                crate::serial_write_str("reboot(2): reiniciando, kyun~\n");
+                core::arch::asm!("out dx, al", in("dx") 0x64u16, in("al") 0xFEu8, options(nomem, nostack));
+                // sem reset do 8042: IDT vazia + interrupção = triple fault
+                let idt_vazia: [u16; 5] = [0; 5];
+                core::arch::asm!("lidt [{0}]", "int3", in(reg) idt_vazia.as_ptr(), options(nostack));
+                loop {
+                    core::arch::asm!("cli", "hlt", options(nomem, nostack));
+                }
+            }
+            _ => errno(-22),
         }
     }
 }

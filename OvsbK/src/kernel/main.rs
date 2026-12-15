@@ -332,11 +332,13 @@ pub extern "C" fn kmain(_magic: u32, mb_info: u32) -> ! {
                 core::cmp::min(paging::ram_limit(), 0x25ff_f000),
             );
             frames::add_region(0x00A0_0000, 0x0200_0000);
-            // Folga alta entre o jvm/nano e o xfocus (0x31400000): o
-            // kernel em 0x20000000 encolheu a faixa logo acima dele, e
+            // Folga alta entre o Toca/notifica e o xfocus (0x31400000):
+            // o kernel em 0x20000000 encolheu a faixa logo acima dele, e
             // o desktop precisa de frames para os ELFs mapeados
-            // dinamicamente (FvwmPager termina em ~0x354908e0).
-            frames::add_region(0x2800_0000, 0x3140_0000);
+            // dinamicamente (FvwmPager termina em ~0x354908e0). O Toca
+            // carrega em 0x28000000 e o toca-notifica em 0x2A000000
+            // (toca-desktop), por isso a região começa em 0x2C000000.
+            frames::add_region(0x2C00_0000, 0x3140_0000);
             serial_write_str("Fase 4 ~ RAM: ");
             serial_write_num(ram_mib);
             serial_write_str(" MiB");
