@@ -19,6 +19,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
 
 LOG=build/boot.log
+LIMITE=()
 PADROES=()
 LINHAS=()
 QEMU_EXTRA=()
@@ -27,9 +28,10 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --padrao) PADROES+=(--padrao "$2"); shift 2 ;;
     --linha) LINHAS+=("$2"); shift 2 ;;
+    --limite) LIMITE=(--limite "$2"); shift 2 ;;
     --log) LOG=$2; shift 2 ;;
     --) shift; QEMU_EXTRA=("$@"); break ;;
-    *) echo "uso: $0 [--padrao R] [--linha L] [--log ARQ] [-- qemu args]" >&2; exit 2 ;;
+    *) echo "uso: $0 [--padrao R] [--linha L] [--limite S] [--log ARQ] [-- qemu args]" >&2; exit 2 ;;
   esac
 done
 if [ ${#PADROES[@]} -eq 0 ]; then
@@ -63,4 +65,4 @@ cp "$BAK" "$INIT"
 
 QEMU=(qemu-system-x86_64 -boot order=d -cdrom TipOS.iso -m 1024M -no-reboot
       -drive file=build/disk-test.img,format=raw,index=0)
-tools/qemu-watch.py --log "$LOG" "${PADROES[@]}" -- "${QEMU[@]}" "${QEMU_EXTRA[@]}"
+tools/qemu-watch.py --log "$LOG" "${LIMITE[@]}" "${PADROES[@]}" -- "${QEMU[@]}" "${QEMU_EXTRA[@]}"
