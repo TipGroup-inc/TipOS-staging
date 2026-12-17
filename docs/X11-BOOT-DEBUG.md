@@ -1,0 +1,90 @@
+# Como o Xorg sobe no TipOS — diagnóstico e armadilhas
+
+Este documento é o mapa da cadeia de boot X11 (ext2 → shell → Xorg → FVWM/xterm)
+e de todos os bugs encontrados até o Xorg parar de crashar. A referência
+autoritativa de syscall/ABI é o manual do Linux e o código do musl/xorg;
+quando alteredo algo aqui, revalide com os comandos no final.
+
+## 1. Cadeia de boot
+
+```
+kmain → vfs_mount() → VFS backend EXT2 (disk.img, 1024 B/bloco)
+      → shell_init() → /etc/boot.conf via VFS
+          → cmd_exec("/bin/XORG -nolock -config /etc/X11/xorg.conf ... &")
+          → @delay 4000 → /bin/FVWM → @delay 1000 → /bin/XTERM
+```
+
+`disk.img` é gerado por `tools/build-rootfs.sh` a partir de `build/rootfs/`
+mais o overlay local `rootfs-extra/`. Artefatos binários do Xorg ficam no
+overlay (não versionados) — ver `docs/rootfs-layout.md`.
+
+## 2. Bugs encontrados e consertos
+
+| Sintoma | Causa | Correção / commit |
+|---------|-------|-------------------|
+| `make kernel` falhava | `serial_puthex` sem declaração em `vfs.c` | declarei o extern |
+| Boot caía no FAT32 | `disk.img` era FAT32 | rootfs ext2 com `mke2fs -d` |
+| `/etc/boot.conf` não disparava | loop quebrava na 1ª linha ao trocar `\n` por `\0` | `fix(shell)` 11-11 |
+| Xorg nem abria o log | serial spam (`[x2s]`, `[dw]`) inundava a porta | removi prints do hot path |
+| `get_meta()` do mallocng faultava | `RunXkbComp` chamava `Popen()` e devolvia `FILE*` nulo para `XkbWriteXKBGeometry()` | patches binários aplicados de verdade — `tools/patch-xorg.py` |
+| `Could not allocate event queue` | `vm_map_find()` com limite de 100 tentativas | `fix(vm)` 12-02 (1024) |
+| `#PF err=0x0E` em `__copy_tls()` | `EFER.NXE` desligado + `pte_set_prot()` escrevendo bit NX | `fix(kernel)` 12-14 |
+| TLS errado (`fs_base` com endereço de `ctid`) | `clone` lia `regs[7]`/`regs[5]` invertidos | `fix(kernel)` 12-11 |
+| Heap corrompido ao trocar de contexto | FPU/XMM não salvos | `fix(kernel)` 11-27 (fxsave/fxrstor) |
+
+## 3. Referências consultadas (manuais/código)
+
+- xorg/xserver `xkb/xkbout.c`: `XkbWriteXKBGeometry(FILE *file, XkbDescPtr xkb, ...)`
+  faz `fprintf(file, " height= %s;\n\n", ...)` **sem validar `file`**.
+  `CR2=0x23` com `RDI=0` = `fprintf(NULL, ...)`.
+- xorg/xserver `xkb/ddxLoad.c`: `XkbDDXCompileKeymapByNames()` abre `out = Popen(buf,"w")`;
+  `LoadXKM()` → `XkbDDXOpenConfigFile()` → `XkmReadFile()`.
+- musl `src/thread/x86_64/clone.s`: syscall args finais são
+  `rdi=flags, rsi=stack, rdx=ptid, r10=ctid, r8=tls, r9=fn`.
+  O frame de syscall do TipOS mapeia `regs[4]=rdi, regs[3]=rsi,
+  regs[2]=rdx, regs[7]=r10, regs[5]=r8, regs[6]=r9`.
+- musl `src/env/__init_tls.c`: `__copy_tls()` escreve no bloco TLS apontado
+  por `TP_ADJ`; se `fs_base` estiver errado, o write cai fora do mmap.
+- Linux `clone(2)` e ABI x86-64: thread pointer = `FS.base`; `CLONE_SETTLS`
+  recebe o TCB. `EFER.NXE` (bit 11) precisa estar ligado para o bit 63 do
+  PTE ser NX em vez de bit reservado.
+
+## 4. Patches binários do Xorg (não pular)
+
+Documentados em `docs/XORG-XKB-CAÇADA.md`, aplicados por `tools/patch-xorg.py`
+sobre o `Xorg` recém-linkado:
+
+1. `FBDevPreInit`: `jne → jmp` após falha do módulo `shadow` (ou use
+   `Option "ShadowFB" "false"` no xorg.conf).
+2. `RunXkbComp`: `movabs rax,&"def"; ret` — **11 bytes** (`48 b8` + 8 + `c3`).
+   Substituir um slice de 10 insere 1 byte e desloca o binário inteiro.
+3. `"/bin/sh\0"` → `"def\0\0\0\0\0"`.
+4. NOP (`0f 1f 44 00 00`) em todo `call free` da faixa xkb.
+
+Os offsets são derivados de `nm`/`readelf` do build específico — rederivar
+se o Xorg for recompilado.
+
+## 5. Como reproduzir/verificar
+
+```bash
+make kernel                 # aviso: após mexer em .h, make -C OvsbMk clean
+make disk.img
+make iso                    # conferir que TipOS.iso existe de fato
+make test-symlinks          # 2 testes Zig no host
+# boot headless com log serial:
+timeout 55 qemu-system-x86_64 -boot order=d -cdrom TipOS.iso -m 512M \
+  -no-reboot -drive file=disk.img,format=raw,index=0 \
+  -serial file:build/boot.log -display none
+tr '\r' '\n' < build/boot.log | grep -aE 'VFS|PF@|exec:|\(EE\)|Fatal'
+```
+
+Sinais de saúde: `[VFS] backend = EXT2`, `exec: carregando /bin/XORG`,
+nenhum `PF@`, XKB lendo `def.xkm`, extensões até `XFree86-DGA`.
+
+## 6. Estado atual / próximo passo
+
+O Xorg inicializa todas as extensões, cria a thread via `clone` e para de
+logar em ~1,6 s — ou seja, entra no loop principal sem crash. O que ainda
+não aconteceu: o shell não volta do `proc_yield()` depois de lançar o Xorg
+em background, então **FVWM e XTERM não são executados**. Investigar o
+scheduler/`proc_yield()` e, em seguida, confirmar o socket `/tmp/.X11-unix/X0`.
