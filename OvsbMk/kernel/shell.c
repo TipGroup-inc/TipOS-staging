@@ -389,6 +389,7 @@ static void cmd_exec(const char *args) {
                     }
             }
             proc_yield();
+            serial_puts("[bg] shell voltou do yield\r\n");
             return;
         }
         process_switch_to(pid);
@@ -578,6 +579,7 @@ static int shell_boot_script(void) {
         if (more) *end = '\0';
         while (*line == ' ' || *line == '\t' || *line == '\r') line++;
         if (*line && *line != '#') {
+            serial_puts("[boot] linha: "); serial_puts(line); serial_puts("\r\n");
             int is_delay = 1;
             const char *d = "@delay";
             for (int i = 0; d[i]; i++) if (line[i] != d[i]) { is_delay = 0; break; }

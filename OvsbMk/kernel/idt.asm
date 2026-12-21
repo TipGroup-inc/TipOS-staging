@@ -150,6 +150,7 @@ syscall_isr:
 ;   Acredite, 3 horas de debug nisso (experiência própria)~ >_<
 global irq0
 extern timer_tick_handler
+extern timer_tick_account
 irq0:
     ; Only call timer_tick_handler (which may schedule) if we came from
     ; user mode (ring 3). If we came from kernel mode (ring 0), just
@@ -160,13 +161,28 @@ irq0:
     ; iretq expects.
     test byte [rsp+8], 3   ; Check CS.RPL: [rsp] = RIP, [rsp+8] = CS
     jnz .from_user
-    ; From ring 0: send EOI to master PIC, then return.
-    ; Se nao mandar EOI, o PIC fica esperando e NENHUMA outra IRQ
-    ; (incluindo teclado e mouse) vai ser entregue. O usuario fica
-    ; puto e o mouse vira enfeite. trust me, 3 horas de debug nisso.
+    ; From ring 0: conta o tick (sleep_ms depende disso) e da o EOI,
+    ; mas NAO troca de contexto — o frame da IRQ ring0 tem so 3 valores
+    ; (RIP, CS, RFLAGS) e o iretq do context_switch espera 5.
     push rax
-    mov al, 0x20
-    out 0x20, al
+    push rcx
+    push rdx
+    push rsi
+    push rdi
+    push r8
+    push r9
+    push r10
+    push r11
+    cld
+    call timer_tick_account
+    pop r11
+    pop r10
+    pop r9
+    pop r8
+    pop rdi
+    pop rsi
+    pop rdx
+    pop rcx
     pop rax
     iretq
 .from_user:
