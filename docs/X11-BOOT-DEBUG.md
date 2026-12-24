@@ -81,10 +81,42 @@ tr '\r' '\n' < build/boot.log | grep -aE 'VFS|PF@|exec:|\(EE\)|Fatal'
 Sinais de saúde: `[VFS] backend = EXT2`, `exec: carregando /bin/XORG`,
 nenhum `PF@`, XKB lendo `def.xkm`, extensões até `XFree86-DGA`.
 
-## 6. Estado atual / próximo passo
+## 6. Por que o FVWM/XTERM não subiam — scheduler do timer
 
-O Xorg inicializa todas as extensões, cria a thread via `clone` e para de
-logar em ~1,6 s — ou seja, entra no loop principal sem crash. O que ainda
-não aconteceu: o shell não volta do `proc_yield()` depois de lançar o Xorg
-em background, então **FVWM e XTERM não são executados**. Investigar o
-scheduler/`proc_yield()` e, em seguida, confirmar o socket `/tmp/.X11-unix/X0`.
+O Xorg em background roda em ring 3. O IRQ0 só chamava
+`timer_tick_handler()` em ring 3, e essa função apenas marcava
+`need_sched = 1`. Quem checava a flag era o `while (1)` do `kernel_main`,
+mas essa pilha estava suspensa dentro de `shell_boot_script()` — então
+`proc_yield()` nunca retornava e `@delay` nunca terminava.
+
+Correção: `timer_tick_handler()` chama `schedule()` direto quando o tick
+vem de ring 3 (o handler asm já deixa `RBX` apontando para o bloco
+15 regs + 5 values do `iretq`, que o `context_switch` usa). Para ring 0,
+foi extraído `timer_tick_account()` — conta tick e dá EOI sem trocar
+contexto (o frame da IRQ ring0 tem só 3 valores, não aguenta `iretq`).
+Sem isso, `sleep_ms()` nunca avançava porque `timer_ticks` congelava
+enquanto o shell rodava.
+
+## 7. FVWM e XTERM sem dependências extras
+
+O binário do FVWM é static-pie; não precisa de módulos, CPP/M4/Perl nem
+fonts na configuração. O próprio manual (`fvwm(1)`) documenta o caminho
+de config padrão; quando não há arquivo, o FVWM usa uma config mínima
+embutida — é isso que estamos usando. Opções úteis do manual:
+
+- `-d :0` — força o display sem depender de `$DISPLAY`.
+- `-c 'comando'` — config pela linha de comando, sem arquivo.
+- `-D` — modo debug (coloca X em modo síncrono, útil para mensagens
+  internas; deixa lento, não usar em boot normal).
+
+O XTERM também é static-pie e precisa só do socket X e das fontes core
+já instaladas. Avisos esperados no log: `FlocaleSetlocaleForX: X does not
+support locale C.UTF-8` (FVWM conectou) e `unable to reset uid` (xterm).
+
+## 8. Estado atual / próximo passo
+
+Com o tick corrigido, a cadeia completa executa: `XORG &` → `@delay 4000`
+→ `FVWM &` → `@delay 1000` → `XTERM &`. Não há `PF@` na serial.
+Próximo passo: validar visualmente no QEMU com display (não headless)
+que a janela do xterm aparece decorada pelo FVWM e que o teclado/mouse
+funcionam; conferir o socket `/tmp/.X11-unix/X0`.
