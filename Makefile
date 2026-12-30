@@ -8,7 +8,12 @@ KERNEL_DIR := OvsbMk
 ISO        := TipOS.iso
 
 # Metas que sempre executam
-.PHONY: all kernel iso disk run run-curses run-test clean userland userland-bin test-symlinks test-elf-boot
+.PHONY: all kernel iso disk run run-curses run-test clean userland userland-bin test-symlinks test-elf-boot FORCE
+
+# FORCE: disk.img é reconstruído em todo `make run*` — assim os 4 executáveis
+# embutidos (assets/x11-runtime.tar.gz) e o boot.conf mais recentes entram
+# na imagem sem depender de timestamp de artefato gerado.
+FORCE:
 
 # all: kernel + ISO
 all: kernel iso
@@ -28,7 +33,7 @@ iso: kernel
 userland-bin:
 	$(MAKE) -C src/userland all
 
-disk.img: userland-bin
+disk.img: userland-bin FORCE
 	bash tools/build-dash.sh
 	bash tools/build-rootfs.sh
 
@@ -54,11 +59,11 @@ run-curses: all disk.img
 	qemu-system-x86_64 -boot order=d -cdrom $(ISO) -m 512M -display curses \
 		-drive file=disk.img,format=raw,index=0
 
-# run-test: headless
+# run-test: headless — log serial dentro do repositório (build/boot.log)
 run-test: all disk.img
 	qemu-system-x86_64 -boot order=d -cdrom $(ISO) -m 512M -no-reboot \
 		-drive file=disk.img,format=raw,index=0 \
-		-serial file:/tmp/tipos-boot.log -display none
+		-serial file:build/boot.log -display none
 
 # clean: limpa build
 clean:

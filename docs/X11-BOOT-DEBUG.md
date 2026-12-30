@@ -113,10 +113,28 @@ O XTERM também é static-pie e precisa só do socket X e das fontes core
 já instaladas. Avisos esperados no log: `FlocaleSetlocaleForX: X does not
 support locale C.UTF-8` (FVWM conectou) e `unable to reset uid` (xterm).
 
-## 8. Estado atual / próximo passo
+## 8. Executáveis embutidos e `make run`
 
-Com o tick corrigido, a cadeia completa executa: `XORG &` → `@delay 4000`
-→ `FVWM &` → `@delay 1000` → `XTERM &`. Não há `PF@` na serial.
-Próximo passo: validar visualmente no QEMU com display (não headless)
-que a janela do xterm aparece decorada pelo FVWM e que o teclado/mouse
-funcionam; conferir o socket `/tmp/.X11-unix/X0`.
+`assets/x11-runtime.tar.gz` contém os quatro executáveis (`XORG`, `FVWM`,
+`XTERM`, `xkbcomp`) mais fontes, XKB compilado, `xorg.conf`, libs e headers.
+Não é mais necessário copiar artefatos do pendrive à mão: um clone limpo
+já tem o runtime X11.
+
+`tools/build-rootfs.sh` extrai esse arquivo na rootfs antes de montar o
+ext2. O overlay local `rootfs-extra/` continua opcional e substitui o
+conteúdo embutido quando existe — útil para testar uma patch de binário
+sem regenerar o arquivo.
+
+O `Makefile` usa uma dependência `FORCE` em `disk.img`, então `make run`,
+`make run-curses` e `make run-test` reconstróem a imagem toda vez com o
+boot.conf e os executáveis mais recentes. O log do teste headless fica em
+`build/boot.log`. O `dash` e a userland nativa (`graphy`, `sh -> dash`)
+continuam sendo compilados por `make userland-bin` / `tools/build-dash.sh`.
+
+## 9. Estado atual / próximo passo
+
+Com o tick corrigido, a cadeia completa executa via `make run-test`:
+`XORG &` → `@delay 4000` → `FVWM &` → `@delay 1000` → `XTERM &`. Não há
+`PF@` na serial. Próximo passo: validar visualmente no QEMU com display
+(não headless) que a janela do xterm aparece decorada pelo FVWM e que o
+teclado/mouse funcionam; conferir o socket `/tmp/.X11-unix/X0`.
