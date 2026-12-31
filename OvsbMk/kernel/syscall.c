@@ -1458,6 +1458,21 @@ void syscall_handler(uint64_t *regs) {
         ret = 0;
         break;
 
+    /* ~~ setuid/setgid/setreuid/setregid (Linux 105/106/113/114) ~~
+     * O xterm chama setuid(getuid()) antes de abrir o pty; com o default
+     * devolvendo -1 ele imprime "unable to reset uid" e sai com exit(1).
+     * O TipOS é single-user (getuid/getgid sempre 0), então aceitar 0
+     * e o valor atual é suficiente; qualquer outro uid é rejeitado. */
+    case 105:   /* setuid */
+    case 106:   /* setgid */
+    case 113:   /* setreuid */
+    case 114:   /* setregid */
+        {
+            uint32_t want = (uint32_t)a1;
+            ret = (want == 0) ? 0 : -1;
+        }
+        break;
+
     case SYS_ioctl: {
         /* ~~ ioctl ~ "O terminal tem quantas linhas?" ~~
          * Linux ioctl codes que o st precisa:
